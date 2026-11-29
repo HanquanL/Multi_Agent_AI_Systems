@@ -43,3 +43,24 @@ of scope; the gateway only generates text.
 
 Report coverage, false reuse and precision at each similarity floor, with the number of pairs.
 No false reuse on n negative pairs means none was observed in this set, not a zero error rate.
+
+## Frozen configuration for the test set
+
+Recorded on 2026-11-29, before the first run.
+
+- Test set: `test-pairs.jsonl`, 80 pairs (29 reusable, 51 not), written by ChatGPT and Liu
+  without seeing development results. Claude checked its format and labels and has read the
+  questions; no setting was changed after that.
+- Label review before the first run: t03 relabelled to not reusable (troubleshooting versus
+  definition); t05 kept reusable with a note (borderline). No label is changed after the run.
+- Code: commit 0bd07e5 (gateway code unchanged since c4a6f5e). Embedding model
+  `nomic-embed-text:latest`; judge `qwen2.5:7b`; rules and judge prompt as in that commit.
+  Reported numbers use the similarity floor 0.80.
+- The judge prompt asks for a stricter criterion than the `direct_answer_reuse` label ("every
+  correct, complete answer to A is also one to B, and the reverse"). It was set before the
+  test set was seen and is kept. It states a conservative goal; it is not a guarantee, since
+  the judge can still apply it wrongly, so only the measured results describe false reuse.
+- The test set is run once with this configuration. Any later run with another configuration
+  is exploratory and reported separately.
+- This evaluates the reuse decision on single short questions (algorithm evaluation). It does
+  not measure what the gateway saves on real workloads (system evaluation).
