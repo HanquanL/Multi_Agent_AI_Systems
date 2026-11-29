@@ -1,0 +1,52 @@
+Prefix-aware scheduling under a concurrent burst, 2026-11-29 (F39)
+
+Feature: src/multi_agent_ai_systems/scheduling.py (PrefixScheduler), wired into
+InferenceGateway._call. With --llm-max-in-flight N the gateway sends at most N requests to the
+model at once and queues the rest; with --prefix-affinity, a freed slot goes to the oldest
+waiting request whose prompt prefix (everything before the last message, with the model name)
+was sent most recently among the last 4 prefixes, else to the oldest; a request passed over 8
+times goes next. Off by default. Offline suite: 344 passed.
+
+Benchmark: bench/schedule_eval.py. 6 generated meeting transcripts of about 14k tokens, 4
+different questions each (deadline, owner, budget, 3-bullet summary), 24 requests sent at once
+in an order alternating between documents (A1 B1 ... F1 A2 ...), 0.02 s apart. max_tokens 150.
+Each setting uses its own documents (first line carries the label) and, through the gateway, a
+fresh database and a restarted gateway. A long warm-up request ran before each burst. "finished
+after" is time from the start of the burst to each answer.
+Model: llama3.2-3b-16k:latest (num_ctx 16384) on Ollama 0.40.19, RTX 3060 Ti 8 GB, other models
+unloaded. OLLAMA_NUM_PARALLEL not set.
+
+Gateway for each setting:
+  Remove-Item sched.db* -ErrorAction SilentlyContinue;
+  uv run python -m multi_agent_ai_systems --http 8000 --llm-model llama3.2-3b-16k:latest
+      --llm-db sched.db [settings below]
+  no-queue:    (none)
+  fifo:        --llm-max-in-flight 1
+  affinity:    --llm-max-in-flight 1 --prefix-affinity
+  affinity-4:  --llm-max-in-flight 4 --prefix-affinity
+Benchmark: uv run python bench/schedule_eval.py --label <setting> [--direct]
+Results: bench/results/schedule-<setting>-2026-11-29.jsonl
+
+Output (each setting's "scheduler" lines print before its own summary line; the no-queue
+gateway has no scheduler and prints none):
+direct: 24 requests about 6 documents in 71.13 s; finished after median 35.52 s, 95th percentile 62.52 s, last 71.12 s; errors 0
+no-queue: 24 requests about 6 documents in 69.58 s; finished after median 35.31 s, 95th percentile 61.23 s, last 69.58 s; errors 0
+  scheduler queued: 23
+  scheduler reordered: 0
+  scheduler max_queue: 23
+fifo: 24 requests about 6 documents in 53.77 s; finished after median 27.33 s, 95th percentile 48.44 s, last 53.77 s; errors 0
+  scheduler queued: 23
+  scheduler reordered: 13
+  scheduler max_queue: 23
+affinity: 24 requests about 6 documents in 29.80 s; finished after median 17.71 s, 95th percentile 27.05 s, last 29.80 s; errors 0
+  scheduler queued: 20
+  scheduler reordered: 13
+  scheduler max_queue: 20
+affinity-4: 24 requests about 6 documents in 28.90 s; finished after median 16.64 s, 95th percentile 27.24 s, last 28.90 s; errors 0
+
+Service time per request in completion order, read from the results files (with one request in
+flight, the gap between consecutive completions; document letter + first letter of the
+question: d deadline, o owner, b budget, s summary). About 3 s or more means the document was
+read again.
+fifo     Ad:3.6 Bd:3.1 Fo:3.1 Cd:3.2 Ab:0.7 Dd:3.1 Bb:0.7 Cb:0.6 Db:0.6 Ed:3.1 Fd:3.2 Eb:0.7 Ao:3.1 Bo:3.2 Fb:0.7 Co:3.1 Do:3.2 As:1.7 Bs:1.6 Eo:3.1 Cs:1.6 Ds:1.5 Es:1.2 Fs:4.1
+affinity Ad:3.5 Ab:0.2 Ao:0.1 As:1.0 Do:3.1 Dd:0.2 Db:0.2 Ds:1.2 Eo:3.1 Ed:0.2 Eb:0.2 Bd:3.2 Fo:3.1 Fd:0.2 Bb:0.7 Cb:3.1 Cd:0.2 Co:0.1 Cs:1.2 Bo:0.7 Bs:1.0 Fb:0.6 Fs:1.2 Es:1.6

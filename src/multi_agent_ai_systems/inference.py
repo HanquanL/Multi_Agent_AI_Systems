@@ -39,6 +39,7 @@ from multi_agent_ai_systems.llm import (
 )
 from multi_agent_ai_systems.merging import RequestMerger
 from multi_agent_ai_systems.ratelimit import RateLimiter
+from multi_agent_ai_systems.scheduling import PrefixScheduler, prefix_key
 from multi_agent_ai_systems.semantic import (
     Decision,
     IndexEntry,
@@ -50,7 +51,6 @@ from multi_agent_ai_systems.semantic import (
 )
 from multi_agent_ai_systems.store import SQLiteRecordStore
 from multi_agent_ai_systems.validity import Validity, ValidityPolicy
-from multi_agent_ai_systems.scheduling import PrefixScheduler, prefix_key
 
 
 @dataclass(frozen=True)

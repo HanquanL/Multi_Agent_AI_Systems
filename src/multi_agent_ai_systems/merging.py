@@ -5,7 +5,8 @@ from collections.abc import Callable, Coroutine
 from functools import partial
 from typing import Any
 
-Fetch = Callable[..., Coroutine[Any, Any, Any]]  # fetch(key, *context); the data path returns a Record
+# fetch(key, *context); the data path's fetch returns a Record, the LLM path's a pair
+Fetch = Callable[..., Coroutine[Any, Any, Any]]  
 
 
 class RequestMerger:

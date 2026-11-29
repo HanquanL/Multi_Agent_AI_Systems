@@ -15,7 +15,6 @@ from datetime import date
 from pathlib import Path
 
 import httpx
-
 from meeting_eval import ASK_DEADLINE, SYSTEM, transcript
 
 HERE = Path(__file__).parent

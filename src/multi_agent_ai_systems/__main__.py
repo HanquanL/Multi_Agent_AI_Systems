@@ -25,6 +25,7 @@ from multi_agent_ai_systems.connectors.openai_compatible import OpenAICompatible
 from multi_agent_ai_systems.gateway import Gateway
 from multi_agent_ai_systems.inference import InferenceGateway
 from multi_agent_ai_systems.llm import ModelPrice, ProviderLimits
+from multi_agent_ai_systems.scheduling import PrefixScheduler
 from multi_agent_ai_systems.semantic import (
     LLMJudge,
     ReuseMode,
@@ -35,7 +36,6 @@ from multi_agent_ai_systems.semantic import (
 from multi_agent_ai_systems.server import build_server
 from multi_agent_ai_systems.store import SQLiteRecordStore
 from multi_agent_ai_systems.validity import TTLPolicy
-from multi_agent_ai_systems.scheduling import PrefixScheduler
 
 EDGAR_INSTRUCTIONS = """Shared gateway to SEC EDGAR. Call get_record with one of these keys:
   submissions/<CIK>                              a company's filing list

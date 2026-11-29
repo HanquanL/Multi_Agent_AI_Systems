@@ -797,3 +797,45 @@ allocation, so its 8k grouped total (11.50 s against 6.88 s interleaved) is not 
 run 2 added a long warm-up. The first run's per-request file was overwritten; its output is in
 the run log.
 Raw output: [runs/2026-11-29-prefix-order.txt](runs/2026-11-29-prefix-order.txt)
+
+## F39. Scheduling requests that share a document together cut a concurrent burst from 69.6 s to 29.8 s, with no change to any answer
+*2026-11-29 · verified (one run per setting, one machine)*
+
+The gateway can now hold requests to the model in a queue (`--llm-max-in-flight N`) and, with
+`--prefix-affinity`, send next a waiting request whose prompt prefix (everything before the
+final message) was sent recently, so the backend's cached prefix is reused (F38); a request
+passed over 8 times goes next. It changes only the order of model calls, never an answer.
+
+24 different questions about 6 transcripts of about 14k tokens were sent at once, in an order
+alternating between documents:
+
+| Setting | Burst | Median finish | 95th percentile | Last |
+|---|---|---|---|---|
+| Direct to the backend | 71.1 s | 35.5 s | 62.5 s | 71.1 s |
+| Gateway, no queue (current default) | 69.6 s | 35.3 s | 61.2 s | 69.6 s |
+| Gateway, queue of 1, arrival order | 53.8 s | 27.3 s | 48.4 s | 53.8 s |
+| Gateway, queue of 1, prefix affinity | 29.8 s | 17.7 s | 27.1 s | 29.8 s |
+| Gateway, 4 in flight, prefix affinity | 28.9 s | 16.6 s | 27.2 s | 28.9 s |
+
+With prefix affinity each document was read once: six requests took 3.1-3.5 s and the other 18
+took 0.1-1.6 s, close to the 27.3 s of sending the same questions grouped one by one (F38). In
+arrival order about 13 of the 24 requests read their document again. Every percentile fell,
+including the last request (69.6 s to 29.8 s), so reordering made no request slower here.
+Without a queue the gateway matched calling the backend directly: it added no delay, and it
+did not help, because the backend received all 24 requests at once and kept evicting its
+cache.
+
+Of the gateway's three ways to save work, this one applies where the other two cannot: the
+questions differ, so no answer can be reused, but they share a long document. It carries no
+correctness risk, unlike semantic reuse.
+
+Limits: one run per setting, one machine, one model, synthetic documents of one length, 6
+documents and 4 questions each. The arrival order was not fully controlled: requests sent 0.02 s
+apart reached the gateway partly out of order (an owner question about document F before the
+deadline question about C), so the arrival-order queue is a realistic order, not the worst
+case (F38's strictly alternating order took 82.9 s). Sending 4 at a time gained nothing over 1
+here. The gain depends on more documents being in play than the backend caches (about 4 here,
+F38) and on requests waiting together; the scheduler cannot reorder requests that arrive one
+at a time. Waiting time in the gateway's queue is counted in `generation_seconds`.
+Offline: 344 tests.
+Raw output: [runs/2026-11-29-prefix-scheduling.txt](runs/2026-11-29-prefix-scheduling.txt)
