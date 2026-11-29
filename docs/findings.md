@@ -459,3 +459,48 @@ reported numbers will come from a separate test set written by others, run once 
 configuration fixed beforehand (judge `qwen2.5:7b`, current rules and prompt, floor 0.80).
 Offline: 322 tests (commit e6ce328).
 Raw output: [runs/2026-11-25-judge-eval-dev.txt](runs/2026-11-25-judge-eval-dev.txt)
+
+## F30. On a held-out test set, semantic reuse makes 1 false reuse in 51 but recovers only about half of the reusable pairs
+*2026-11-29 · verified (held-out set of 80 pairs, one run of a frozen configuration; algorithm evaluation)*
+
+The frozen configuration (judge `qwen2.5:7b`, current rules and prompt, embeddings
+`nomic-embed-text:latest`, floor 0.80) ran once on `bench/test-pairs.jsonl`: 80 pairs written
+by ChatGPT and Liu without seeing development results, 29 reusable and 51 not after a label
+review that relabelled one pair before the run.
+
+At floor 0.80 the gateway path reused 15 of the 29 reusable pairs and 1 of the 51 non-reusable
+pairs (precision 0.94). The one false reuse was t79, "Convert 12 US fluid ounces to
+milliliters" against "... to liters": the judge ignored a change of output unit, as it ignored a
+change of output language on the development set (F29, d23), although the prompt names both.
+Three more non-reusable pairs ended UNSURE and were generated normally.
+
+The judge was not the main cause of lost reuse. On its own it called all 29 reusable pairs SAME
+and 1 of 51 non-reusable pairs SAME. Two earlier stages lost the rest:
+
+- The rules rejected 8 of the 29 reusable pairs, all of them natural paraphrases with added
+  context: "I'm reading a legal case and don't understand ..." (negation), "How should I get the
+  stain out?" against "What's a practical way ..." (modal verbs), "just after it rained"
+  (direction words). In this set the rules rejected 9 non-reusable pairs, and the judge also
+  called all 9 DIFFERENT, so the rules prevented no false reuse here; they only saved judge
+  calls and cost coverage. (On the development set the rules likewise changed no false reuse
+  for the 7B judge; they did cut the 3B judge's false reuse from 25 to 15, F29.)
+- Similarity left out more. Natural paraphrases with context scored low (t05 0.659, t80 0.666,
+  t70 0.701), and non-reusable pairs scored highest (t12 0.999, t73 0.996, t45 0.993). Coverage
+  fell from 15/29 at floor 0.80 to 9/29 at 0.85 and 1/29 at 0.90.
+
+The development set overstated coverage: 21/22 there against 15/29 here at the same floor,
+because its paraphrases were short rewordings without context. False reuse was similar (1/36
+there, 1/51 here).
+
+At floor 0.80, 44 of the 80 pairs would call the judge on the gateway path (the evaluation calls
+it for every pair). A judge call used 136 prompt tokens and took a median of 0.07 s with the model
+loaded; the slowest, 12.35 s, included loading it.
+
+Limits: 80 short single questions, one run, temperature 0. "1 false reuse in 51" is an observed
+count on this set, not an error rate for other workloads. Claude read the questions when checking
+labels, though no setting changed afterwards. The judge prompt's criterion is stricter than the
+labels; that is a stated goal, not a guarantee. This evaluates the reuse decision only, not
+end-to-end savings on real workloads. Any later change to the rules, floor or prompt is
+exploratory and needs another unseen set to be reported.
+Offline: 326 tests (commit 0bd07e5).
+Raw output: [runs/2026-11-29-judge-eval-test.txt](runs/2026-11-29-judge-eval-test.txt)

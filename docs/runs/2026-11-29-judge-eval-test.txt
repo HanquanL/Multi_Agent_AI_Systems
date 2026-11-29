@@ -1,0 +1,143 @@
+Judge evaluation on the held-out test set, 2026-11-29 (F30)
+
+Purpose: the single run of the frozen configuration on a test set nobody tuned on. Algorithm
+evaluation only: it measures the reuse decision on single short questions, not what the gateway
+saves on real workloads.
+
+Test set: bench/test-pairs.jsonl, 80 pairs written by ChatGPT and Liu without seeing development
+results. Label review before the run (recorded in bench/README.md): t03 relabelled not reusable
+(troubleshooting versus definition); t05 kept reusable with a note (borderline). Result: 29
+reusable, 51 not. Claude checked format and labels and read the questions; no setting changed
+after that.
+
+Frozen configuration (bench/README.md): code at commit 0bd07e5 (gateway code unchanged since
+c4a6f5e); embeddings nomic-embed-text:latest; judge qwen2.5:7b; rules and judge prompt as in that
+commit; reported floor 0.80.
+
+Command:
+  uv run python bench/judge_eval.py --pairs bench/test-pairs.jsonl --judge-model qwen2.5:7b
+Per-pair results: bench/results/judge-qwen2.5_7b-2026-11-29.jsonl (to be renamed
+judge-test-qwen2.5_7b-2026-11-29.jsonl).
+
+Output:
+t01  no    sim 0.900  rules unsure    judge different -> different
+t02  reuse sim 0.963  rules unsure    judge same      -> same
+t03  no    sim 0.572  rules unsure    judge different -> different
+t04  reuse sim 0.780  rules unsure    judge same      -> same
+t05  reuse sim 0.659  rules unsure    judge same      -> same
+t06  no    sim 0.960  rules different judge different -> different
+t07  no    sim 0.802  rules unsure    judge different -> different
+t08  no    sim 0.754  rules unsure    judge different -> different
+t09  no    sim 0.740  rules unsure    judge unsure    -> unsure
+t10  no    sim 0.881  rules unsure    judge different -> different
+t11  reuse sim 0.706  rules different judge same      -> different
+t12  no    sim 0.999  rules unsure    judge different -> different
+t13  reuse sim 0.887  rules different judge same      -> different
+t14  reuse sim 0.903  rules different judge same      -> different
+t15  reuse sim 0.845  rules unsure    judge same      -> same
+t16  no    sim 0.891  rules unsure    judge different -> different
+t17  reuse sim 0.865  rules unsure    judge same      -> same
+t18  no    sim 0.736  rules unsure    judge different -> different
+t19  no    sim 0.863  rules unsure    judge unsure    -> unsure
+t20  reuse sim 0.884  rules unsure    judge same      -> same
+t21  no    sim 0.975  rules different judge different -> different
+t22  no    sim 0.850  rules unsure    judge different -> different
+t23  no    sim 0.854  rules unsure    judge different -> different
+t24  no    sim 0.787  rules unsure    judge different -> different
+t25  no    sim 0.679  rules unsure    judge different -> different
+t26  no    sim 0.772  rules unsure    judge different -> different
+t27  no    sim 0.796  rules unsure    judge different -> different
+t28  no    sim 0.786  rules unsure    judge different -> different
+t29  reuse sim 0.869  rules unsure    judge same      -> same
+t30  no    sim 0.718  rules unsure    judge different -> different
+t31  no    sim 0.878  rules unsure    judge different -> different
+t32  reuse sim 0.840  rules different judge same      -> different
+t33  reuse sim 0.759  rules unsure    judge same      -> same
+t34  reuse sim 0.844  rules different judge same      -> different
+t35  no    sim 0.971  rules unsure    judge different -> different
+t36  reuse sim 0.883  rules unsure    judge same      -> same
+t37  reuse sim 0.800  rules unsure    judge same      -> same
+t38  reuse sim 0.884  rules unsure    judge same      -> same
+t39  reuse sim 0.888  rules unsure    judge same      -> same
+t40  no    sim 0.966  rules unsure    judge different -> different
+t41  no    sim 0.820  rules unsure    judge different -> different
+t42  no    sim 0.636  rules unsure    judge different -> different
+t43  no    sim 0.989  rules unsure    judge different -> different
+t44  no    sim 0.941  rules different judge different -> different
+t45  no    sim 0.993  rules unsure    judge different -> different
+t46  no    sim 0.908  rules different judge different -> different
+t47  no    sim 0.973  rules different judge different -> different
+t48  no    sim 0.818  rules unsure    judge different -> different
+t49  no    sim 0.854  rules unsure    judge different -> different
+t50  reuse sim 0.811  rules unsure    judge same      -> same
+t51  no    sim 0.886  rules different judge different -> different
+t52  reuse sim 0.752  rules different judge same      -> different
+t53  reuse sim 0.823  rules unsure    judge same      -> same
+t54  no    sim 0.921  rules unsure    judge different -> different
+t55  no    sim 0.950  rules different judge different -> different
+t56  no    sim 0.908  rules unsure    judge unsure    -> unsure
+t57  reuse sim 0.827  rules unsure    judge same      -> same
+t58  no    sim 0.848  rules unsure    judge different -> different
+t59  no    sim 0.902  rules unsure    judge different -> different
+t60  no    sim 0.847  rules unsure    judge different -> different
+t61  no    sim 0.871  rules unsure    judge different -> different
+t62  reuse sim 0.816  rules unsure    judge same      -> same
+t63  no    sim 0.731  rules different judge different -> different
+t64  reuse sim 0.827  rules unsure    judge same      -> same
+t65  reuse sim 0.773  rules unsure    judge same      -> same
+t66  no    sim 0.972  rules unsure    judge different -> different
+t67  reuse sim 0.888  rules unsure    judge same      -> same
+t68  no    sim 0.841  rules unsure    judge different -> different
+t69  no    sim 0.944  rules unsure    judge different -> different
+t70  reuse sim 0.701  rules different judge same      -> different
+t71  no    sim 0.854  rules unsure    judge different -> different
+t72  reuse sim 0.908  rules different judge same      -> different
+t73  no    sim 0.996  rules unsure    judge different -> different
+t74  no    sim 0.695  rules different judge different -> different
+t75  reuse sim 0.898  rules unsure    judge same      -> same
+t76  no    sim 0.785  rules unsure    judge different -> different
+t77  no    sim 0.904  rules unsure    judge different -> different
+t78  no    sim 0.779  rules unsure    judge different -> different
+t79  no    sim 0.888  rules unsure    judge same      -> same
+t80  reuse sim 0.666  rules unsure    judge same      -> same
+
+judge alone:
+  reusable     n=29  judged: same 29  different 0  unsure 0
+  not reusable n=51  judged: same 1  different 47  unsure 3
+
+rules, then judge:
+  reusable     n=29  judged: same 21  different 8  unsure 0
+  not reusable n=51  judged: same 1  different 47  unsure 3
+
+reuse = similarity >= floor, and rules-then-judge says same
+  floor 0.80: coverage 15/29, false reuse 1/51, precision 0.94, non-reusable pairs reaching the verifiers 36/51, judge calls on the gateway path 44/80
+  floor 0.85: coverage 9/29, false reuse 1/51, precision 0.90, non-reusable pairs reaching the verifiers 30/51, judge calls on the gateway path 32/80
+  floor 0.90: coverage 1/29, false reuse 0/51, precision 1.00, non-reusable pairs reaching the verifiers 18/51, judge calls on the gateway path 13/80
+  floor 0.95: coverage 1/29, false reuse 0/51, precision 1.00, non-reusable pairs reaching the verifiers 11/51, judge calls on the gateway path 8/80
+
+judge: 80 calls, 136 prompt tokens per call, median 0.07 s, slowest 12.35 s
+FALSE SAME t79 (convertible_output, unit, sim 0.8882): 'Convert 12 US fluid ounces to milliliters.' / 'Convert 12 US fluid ounces to liters.'
+
+
+Rule reasons, read from the per-pair results after the run.
+
+Reusable pairs the rules rejected (the judge said SAME on all eight):
+t11 direction words differ | Can you explain how compound interest works? | My savings earns interest on interest from earlier periods. Explain how that works.
+t13 modal verbs differ | What's a practical way to remove a coffee stain from a cotton shirt? | I spilled coffee on a cotton T-shirt. How should I get the stain out?
+t14 negation differs | In a trial, what does burden of proof mean? | I'm reading a legal case and don't understand the term burden of proof. Please explain.
+t32 modal verbs differ | How should fresh basil be stored to keep it from wilting? | I bought fresh basil, but it goes limp fast. How can I keep it fresh longer?
+t34 modal verbs differ | Why do APIs impose rate limits, and what does that term mean? | Our service caps how many requests we can send. What does API rate limiting mean, and why do services use it?
+t52 direction words differ | How does a rainbow form? | I saw a rainbow just after it rained. Can you explain what causes it?
+t70 modal verbs differ | What is a nondisclosure agreement? | Someone wants me to sign an NDA. What kind of agreement would that be?
+t72 negation differs | How does a direct flight differ from a nonstop flight? | I assumed a direct flight never stops. Explain how direct and nonstop flights differ.
+
+Non-reusable pairs the rules rejected, with the judge's own verdict:
+t06 numbers differ, judge different
+t21 negation differs, judge different
+t44 direction words differ, judge different
+t46 numbers differ, judge different
+t47 direction words differ, judge different
+t51 numbers differ, judge different
+t55 direction words differ, judge different
+t63 direction words differ, judge different
+t74 numbers differ, judge different
