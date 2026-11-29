@@ -121,7 +121,11 @@ def request_key(
     canonical = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return "llm/" + hashlib.sha256(canonical.encode()).hexdigest()
 
+def estimate_prompt_tokens(request: GenerationRequest) -> int:
+    """About 4 characters per input token; the real count is known only after a call."""
+    return sum(len(m.content) // 4 + 4 for m in request.messages)
+
+
 def estimate_tokens(request: GenerationRequest) -> int:
-    """Tokens to reserve before sending: about 4 characters per input token, plus the whole
-    output allowance, since the real count is known only afterwards."""
-    return sum(len(m.content) // 4 + 4 for m in request.messages) + request.max_tokens
+    """Tokens to reserve before sending: the estimated input plus the whole output allowance."""
+    return estimate_prompt_tokens(request) + request.max_tokens

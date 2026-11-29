@@ -17,6 +17,59 @@ from typing import Any, Protocol
 from multi_agent_ai_systems.connectors.base import SourceError
 from multi_agent_ai_systems.llm import GenerationRequest, InferenceProvider, Message, request_key
 
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_WORD = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
+_NEGATIONS = frozenset(
+    "not no never none nobody nothing neither nor without cannot can't don't doesn't didn't "
+    "isn't aren't wasn't weren't won't wouldn't shouldn't couldn't hasn't haven't".split()
+)
+_MODALS = frozenset("can could may might must shall should will would ought".split())
+_DIRECTIONS = [  # questions must agree on whether they use a word from each group
+    frozenset("largest biggest greatest most maximum highest max longest".split()),
+    frozenset("smallest least minimum lowest min fewest shortest".split()),
+    frozenset("before earlier".split()),
+    frozenset("after later".split()),
+    frozenset("increase rise grow gain".split()),
+    frozenset("decrease fall drop shrink decline loss".split()),
+    frozenset("best".split()),
+    frozenset("worst".split()),
+    frozenset("first".split()),
+    frozenset("last".split()),
+]
+_OUTPUT_TERMS = {  # explicit output requirements: an answer in one cannot serve the other
+    "milliliter": "ml milliliter milliliters millilitre millilitres",
+    "liter": "l liter liters litre litres",
+    "ounce": "oz ounce ounces",
+    "pound": "lb lbs pound pounds",
+    "gram": "g gram grams",
+    "kilogram": "kg kilogram kilograms",
+    "meter": "m meter meters metre metres",
+    "kilometer": "km kilometer kilometers kilometre kilometres",
+    "mile": "mi mile miles",
+    "foot": "ft foot feet",
+    "inch": "in. inch inches",
+    "celsius": "celsius",
+    "fahrenheit": "fahrenheit",
+    "kelvin": "kelvin",
+    "english": "english",
+    "french": "french",
+    "spanish": "spanish",
+    "german": "german",
+    "italian": "italian",
+    "portuguese": "portuguese",
+    "chinese": "chinese mandarin",
+    "japanese": "japanese",
+    "korean": "korean",
+    "russian": "russian",
+    "arabic": "arabic",
+    "json": "json",
+    "csv": "csv",
+    "yaml": "yaml",
+    "xml": "xml",
+    "markdown": "markdown",
+    "table": "table tables",
+}
+_OUTPUT_FORMS = {form: name for name, forms in _OUTPUT_TERMS.items() for form in forms.split()}
 
 def comparison_scope(
     request: GenerationRequest,
@@ -61,25 +114,8 @@ class Verifier(Protocol):
     async def verify(self, question: str, earlier: str) -> Judgement: ...
 
 
-_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
-_WORD = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
-_NEGATIONS = frozenset(
-    "not no never none nobody nothing neither nor without cannot can't don't doesn't didn't "
-    "isn't aren't wasn't weren't won't wouldn't shouldn't couldn't hasn't haven't".split()
-)
-_MODALS = frozenset("can could may might must shall should will would ought".split())
-_DIRECTIONS = [  # questions must agree on whether they use a word from each group
-    frozenset("largest biggest greatest most maximum highest max longest".split()),
-    frozenset("smallest least minimum lowest min fewest shortest".split()),
-    frozenset("before earlier".split()),
-    frozenset("after later".split()),
-    frozenset("increase rise grow gain".split()),
-    frozenset("decrease fall drop shrink decline loss".split()),
-    frozenset("best".split()),
-    frozenset("worst".split()),
-    frozenset("first".split()),
-    frozenset("last".split()),
-]
+def _output_terms(text: str) -> set[str]:
+    return {_OUTPUT_FORMS[word] for word in _words(text) if word in _OUTPUT_FORMS}
 
 _REQUEST_PHRASES = re.compile(r"\b(?:can|could|would|will) you\b|\bhow can\b")
 
@@ -104,6 +140,8 @@ def rule_conflict(question: str, earlier: str) -> str | None:
         return "modal verbs differ"
     if any(bool(new & group) != bool(old & group) for group in _DIRECTIONS):
         return "direction words differ"
+    if _output_terms(question) != _output_terms(earlier):
+        return "output requirements differ"
     return None
 
 

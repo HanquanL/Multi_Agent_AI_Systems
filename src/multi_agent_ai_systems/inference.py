@@ -34,6 +34,7 @@ from multi_agent_ai_systems.llm import (
     Message,
     ModelPrice,
     estimate_tokens,
+    estimate_prompt_tokens,
     request_key,
 )
 from multi_agent_ai_systems.merging import RequestMerger
@@ -99,6 +100,10 @@ class ContextSource(Protocol):
 class InferenceCounts:
     cache_hits: int = 0
     semantic_hits: int = 0  # answers reused from a differently worded, verified question
+    # Savings from semantic hits are estimates: the new wording was never sent to the model.
+    semantic_prompt_tokens_avoided_est: int = 0  # from the new request's length
+    semantic_completion_tokens_avoided_est: int = 0  # the reused answer's length
+    semantic_generation_seconds_avoided_est: float = 0.0  # the reused answer's generation time
     store_hits: int = 0
     merged: int = 0  # joined a generation already in flight
     misses: int = 0  # looked in the cache and had to go on
@@ -239,7 +244,9 @@ class InferenceGateway:
             record, age, decision = reuse.served
             self._alias(key, record, age)
             counts.semantic_hits += 1
-            _avoid(counts, record.data)
+            counts.semantic_prompt_tokens_avoided_est += estimate_prompt_tokens(request)
+            counts.semantic_completion_tokens_avoided_est += record.data["completion_tokens"]
+            counts.semantic_generation_seconds_avoided_est += record.data["generation_seconds"]
             self._add_overhead(counts, start, 0.0)
             generation = self._generation(record.data, version, "similar", age)
             return replace(

@@ -230,3 +230,13 @@ async def test_dead_index_entries_do_not_crowd_out_live_ones():
     result = await gateway.generate(ask(BIGGEST), workload="team-a")
     assert (result.source, result.similar_to) == ("similar", LARGEST)
     assert len(semantic.index) == 1  # the dead entries were removed
+
+async def test_semantic_savings_are_counted_apart_as_estimates():
+    gateway, _, _, _, _ = make()
+    await gateway.generate(ask(LARGEST), workload="team-a")
+    await gateway.generate(ask(BIGGEST), workload="team-a")
+
+    counts = gateway.stats.workload("default")
+    assert counts.prompt_tokens_avoided == 0  # measured savings: none
+    assert counts.semantic_prompt_tokens_avoided_est == len(BIGGEST) // 4 + 4
+    assert counts.semantic_completion_tokens_avoided_est == 2  # "an answer"

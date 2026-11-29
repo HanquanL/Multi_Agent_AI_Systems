@@ -119,7 +119,8 @@ def main():
     results, judge = asyncio.run(evaluate(pairs, args.url, args.judge_model, args.embed_model))
     summarize(results, judge)
 
-    out = HERE / "results" / f"judge-{args.judge_model.replace(':', '_')}-{date.today()}.jsonl"
+    model = args.judge_model.replace(":", "_")
+    out = HERE / "results" / f"{args.pairs.stem}-{model}-{date.today()}.jsonl"
     out.parent.mkdir(exist_ok=True)
     out.write_text("".join(json.dumps(r) + "\n" for r in results), encoding="utf-8")
     print(f"\nwrote {out}")

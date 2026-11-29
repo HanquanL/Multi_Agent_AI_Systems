@@ -72,6 +72,9 @@ MUST_REJECT = [
     ("Is Pluto a planet?", "Is Pluto not a planet?"),
     ("Can this file be deleted?", "Should this file be deleted?"),
     ("What happened before the war?", "What happened after the war?"),
+    ("Convert 12 US fluid ounces to milliliters.", "Convert 12 US fluid ounces to liters."),
+    ("Answer in French: what is the capital of Japan?", "Answer in English: what is the capital of Japan?"),
+    ("List five packing tips as JSON.", "List five packing tips as a Markdown table."),
 ]
 
 
@@ -221,6 +224,18 @@ async def test_judge_sends_both_questions_and_counts_its_cost():
         ("In Python, how can I reverse a list?", "How do I reverse a list in Python?"),
     ],
 )
+
 async def test_polite_requests_and_how_can_are_not_modal_conflicts(question, earlier):
+    judgement = await RuleVerifier().verify(question, earlier)
+    assert judgement.verdict is Verdict.UNSURE
+
+@pytest.mark.parametrize(
+    ("question", "earlier"),
+    [
+        ("How many miles are in 10 kilometers?", "Convert 10 km to miles."),
+        ("At sea level, at what temperature in Celsius does water boil?", "What is the boiling point of water in celsius?"),
+    ],
+)
+async def test_the_same_output_requirement_in_other_words_passes(question, earlier):
     judgement = await RuleVerifier().verify(question, earlier)
     assert judgement.verdict is Verdict.UNSURE
