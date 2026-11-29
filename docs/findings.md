@@ -839,3 +839,48 @@ F38) and on requests waiting together; the scheduler cannot reorder requests tha
 at a time. Waiting time in the gateway's queue is counted in `generation_seconds`.
 Offline: 344 tests.
 Raw output: [runs/2026-11-29-prefix-scheduling.txt](runs/2026-11-29-prefix-scheduling.txt)
+
+## F40. A second held-out set confirms the judges' error rates, finds no benefit from the output-term rule, and shows retrieval limiting reuse to about a third of the reusable pairs
+*2026-11-29 · verified (100 held-out pairs, configuration fixed before the run, one run per judge)*
+
+A second test set of 100 pairs (40 reusable, 60 not), written by ChatGPT without seeing any
+result and sharing no question with the earlier sets, was run once with each of two judges
+fixed in advance. At floor 0.80:
+
+| Judge | False reuse | Precision | Coverage | Judge alone, non-reusable accepted |
+|---|---|---|---|---|
+| `qwen2.5:7b` | 1/60 | 0.94 | 15/40 | 1/60 |
+| `qwen2.5:3b` | 2/60 | 0.88 | 14/40 | 2/60 |
+
+These match the first test set (7B: 1/51, 0.94; 3B: 2/51, 0.88, the 3B result then
+exploratory, F30 and F35), now on an independent set with the configuration fixed beforehand.
+Both judges accepted u84, "Does Python is compare values for equality?" against the same
+question with `==`, two operators that differ in meaning; the 3B judge also accepted u61,
+transferring a ticket to another visitor against reissuing it to the original one.
+
+The output-term rule added in F31 did not add safety here. It rejected three non-reusable
+pairs (u19 Spanish against French, u37 km per liter against miles per gallon, u68), all of
+which both judges also rejected, and it wrongly rejected one reusable pair (u63) because the
+later question mentions "database tables", an input, not an output format. The rules as a
+whole rejected 11 non-reusable pairs, every one also rejected by each judge, and 10 reusable
+ones, nearly all because background context in a natural question tripped a word check: "says
+not to put all investments in one place" (negation), "after searing the meat" and "before
+enrolling" (direction words), "Group 5" (numbers). On this set the rules prevented no false
+reuse with either judge and cost a quarter of the reusable pairs; on the first set they
+prevented none with the 7B judge and one (t79, units) with the 3B judge (F30, F35).
+
+Retrieval limited coverage most. Half the reusable pairs (20 of 40, down to 0.595) fell below
+the 0.80 floor, because natural paraphrases with context are less similar in embedding space
+than reworded short questions; coverage was 5/40 at 0.85 and 0/40 at 0.90. The 7B judge alone
+accepted 36 of the 40 reusable pairs, so the judge was not the bottleneck.
+
+Taken with F30, F35 and F29: across two independent sets the 7B judge made 2 false reuses in
+111 non-reusable pairs and the 3B judge 4 in 111 (its first-set run was exploratory), while
+the gateway path recovered 30 of 69
+reusable pairs (43%) with the 7B judge. The errors were in subtle technical or legal meaning,
+where small judges are least reliable.
+
+Limits: two sets of short single questions written by one assistant (ChatGPT), one run per
+judge, temperature 0. Error counts this small do not give a stable rate; "1 in 60" is what was
+observed. Claude read the questions before the runs but changed nothing afterwards.
+Raw output: [runs/2026-11-29-judge-eval-test2.txt](runs/2026-11-29-judge-eval-test2.txt)

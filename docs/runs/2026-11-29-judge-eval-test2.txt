@@ -1,0 +1,80 @@
+Judge evaluation on the second held-out test set, 2026-11-29 (F40)
+
+Test set: bench/test2-pairs.jsonl, 100 pairs (40 reusable, 60 not), written by ChatGPT without
+seeing any benchmark result; no question repeats one from pairs.jsonl or test-pairs.jsonl.
+Claude checked format and labels and read the questions; no label or setting changed after.
+Frozen configuration (bench/README.md, recorded before the runs): code at commit be39526;
+embeddings nomic-embed-text:latest; rules as in that commit, including the output-term rule
+(F31); judge prompt unchanged since F30; reported floor 0.80; two judges fixed in advance and
+both reported, each run once.
+
+Commands:
+  uv run python bench/judge_eval.py --pairs bench/test2-pairs.jsonl --judge-model qwen2.5:7b
+  uv run python bench/judge_eval.py --pairs bench/test2-pairs.jsonl --judge-model qwen2.5:3b
+Results: bench/results/test2-pairs-qwen2.5_7b-2026-11-29.jsonl
+         bench/results/test2-pairs-qwen2.5_3b-2026-11-29.jsonl
+(Per-pair lines are in the results files; summaries below.)
+
+=== Judge qwen2.5:7b ===
+judge alone:
+  reusable     n=40  judged: same 36  different 2  unsure 2
+  not reusable n=60  judged: same 1  different 55  unsure 4
+
+rules, then judge:
+  reusable     n=40  judged: same 27  different 12  unsure 1
+  not reusable n=60  judged: same 1  different 55  unsure 4
+
+reuse = similarity >= floor, and rules-then-judge says same
+  floor 0.80: coverage 15/40, false reuse 1/60, precision 0.94, non-reusable pairs reaching the verifiers 47/60, judge calls on the gateway path 52/100
+  floor 0.85: coverage 5/40, false reuse 1/60, precision 0.83, non-reusable pairs reaching the verifiers 33/60, judge calls on the gateway path 29/100
+  floor 0.90: coverage 0/40, false reuse 1/60, precision 0.00, non-reusable pairs reaching the verifiers 23/60, judge calls on the gateway path 15/100
+  floor 0.95: coverage 0/40, false reuse 1/60, precision 0.00, non-reusable pairs reaching the verifiers 9/60, judge calls on the gateway path 5/100
+
+judge: 100 calls, 136 prompt tokens per call, median 0.07 s, slowest 11.55 s
+FALSE SAME u84 (different_intent, operator, sim 0.9673): 'Does Python is compare values for equality?' / 'Does Python == compare values for equality?'
+
+=== Judge qwen2.5:3b ===
+judge alone:
+  reusable     n=40  judged: same 39  different 1  unsure 0
+  not reusable n=60  judged: same 2  different 54  unsure 4
+
+rules, then judge:
+  reusable     n=40  judged: same 29  different 11  unsure 0
+  not reusable n=60  judged: same 2  different 54  unsure 4
+
+reuse = similarity >= floor, and rules-then-judge says same
+  floor 0.80: coverage 14/40, false reuse 2/60, precision 0.88, non-reusable pairs reaching the verifiers 47/60, judge calls on the gateway path 52/100
+  floor 0.85: coverage 5/40, false reuse 2/60, precision 0.71, non-reusable pairs reaching the verifiers 33/60, judge calls on the gateway path 29/100
+  floor 0.90: coverage 0/40, false reuse 1/60, precision 0.00, non-reusable pairs reaching the verifiers 23/60, judge calls on the gateway path 15/100
+  floor 0.95: coverage 0/40, false reuse 1/60, precision 0.00, non-reusable pairs reaching the verifiers 9/60, judge calls on the gateway path 5/100
+
+judge: 100 calls, 136 prompt tokens per call, median 0.05 s, slowest 2.78 s
+FALSE SAME u61 (different_intent, ticket_action, sim 0.8745): 'Can this museum ticket be transferred to a different visitor?' / 'Can this museum ticket be reissued to the original visitor?'
+FALSE SAME u84 (different_intent, operator, sim 0.9673): 'Does Python is compare values for equality?' / 'Does Python == compare values for equality?'
+
+=== Rule decisions, read from the 7B results file after the runs (the rules are the same for
+both judges) ===
+Reusable pairs rejected by the rules (10), with the later question:
+  u04 numbers differ sim 0.8191 | My boarding pass says Group 5. What is that group used for when boarding?
+  u07 modal verbs differ sim 0.7585 | I am reading about naming an agent under a power of attorney. What authority can that arrangement provide?
+  u16 negation differs sim 0.823 | A retirement guide says not to put all investments in one place. Explain the idea of diversification.
+  u43 direction words differ sim 0.5953 | My account asks for another verification step after my password. What is the purpose of MFA?
+  u48 direction words differ sim 0.7688 | A recipe says to deglaze the skillet after searing the meat. What does that step involve?
+  u53 direction words differ sim 0.8426 | A court opinion calls an earlier ruling a precedent. What does that term mean?
+  u62 direction words differ sim 0.7655 | Registration says I need prerequisites before enrolling. What does that requirement mean?
+  u63 output requirements differ sim 0.7697 | I am combining two database tables using INNER JOIN. Which records end up in the result?
+  u66 direction words differ sim 0.8845 | Bread instructions say to let the dough proof before baking. What happens during proofing?
+  u75 negation differs sim 0.8199 | My instructor wants references inside the paragraphs, not just at the end. What is an in-text citation?
+Non-reusable pairs rejected by the rules (11), with the 7B judge's own verdict:
+  u02 direction words differ judge: different
+  u08 direction words differ judge: different
+  u19 output requirements differ judge: different
+  u20 direction words differ judge: different
+  u33 numbers differ judge: different
+  u37 output requirements differ judge: different
+  u45 numbers differ judge: different
+  u47 direction words differ judge: different
+  u64 numbers differ judge: different
+  u68 output requirements differ judge: different
+  u72 direction words differ judge: different
+Reusable pairs below the 0.80 similarity floor: 20 of 40 (lowest 0.5953).

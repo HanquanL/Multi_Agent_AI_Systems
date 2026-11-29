@@ -64,3 +64,20 @@ Recorded on 2026-11-29, before the first run.
   is exploratory and reported separately.
 - This evaluates the reuse decision on single short questions (algorithm evaluation). It does
   not measure what the gateway saves on real workloads (system evaluation).
+
+## Frozen configuration for the second test set
+
+Recorded on 2026-11-29, before the first run.
+
+- Test set: `test2-pairs.jsonl`, 100 pairs (40 reusable, 60 not), written by ChatGPT without
+  seeing any benchmark result. No pair repeats a question from `pairs.jsonl` or
+  `test-pairs.jsonl`. Claude checked its format and labels and has read the questions; no label
+  and no setting was changed after that.
+- Code: commit be39526. Embedding model `nomic-embed-text:latest`; rules as in that commit,
+  including the output-term rule added after the first test set (F31); judge prompt unchanged
+  since the first test set (F30). Reported numbers use the similarity floor 0.80.
+- Two judges, both fixed before the run and both reported: `qwen2.5:7b` and `qwen2.5:3b`.
+- Purpose: an independent check of the changes made after the first test set (the output-term
+  rule, F31; the smaller judge, F35). Each judge is run once with this configuration; any later
+  run with another configuration is exploratory.
+- This evaluates the reuse decision on single short questions, not end-to-end savings.
