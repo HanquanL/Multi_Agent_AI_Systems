@@ -1,0 +1,46 @@
+Concurrent agents on one meeting transcript, 2026-11-29 (F37)
+
+Script: bench/concurrency_eval.py (new). It reuses the transcript, request and accounting
+helpers of bench/meeting_eval.py. Three waves; every request of a wave is sent at the same moment
+(asyncio.gather), all about the same 1k-token transcript (version 1, own first line per mode):
+  first wave (8): the detailed report x3, the reworded report x1, the deadline question x2,
+                  the owner question, the budget question
+  same again (8): the first wave repeated
+  reworded   (7): "Please prepare a full report on this meeting with its decisions, owners,
+                  dates and open items." x3, "When is the database migration due?" x2,
+                  "Which person is responsible for the database migration?",
+                  "How much money was approved for the database migration?"
+Checked: deadline (March 14), owner (Priya Shah), budget ("48,000"); reports unchecked.
+A wave's time is from sending to the last answer.
+
+Gateway:
+  Remove-Item meeting.db* -ErrorAction SilentlyContinue;
+  uv run python -m multi_agent_ai_systems --http 8000 --llm-model llama3.2:3b --llm-db meeting.db
+      --semantic semantic-team=active --min-similarity 0.8 --judge-model qwen2.5:3b
+Command: uv run python bench/concurrency_eval.py --model llama3.2:3b --sizes 1000
+Results: bench/results/concurrency-llama3.2_3b-direct+gateway-exact+gateway-semantic-2026-11-29.jsonl
+OLLAMA_NUM_PARALLEL was not set; how many direct requests Ollama ran at once was not measured.
+
+Output:
+=== transcript about 1000 tokens
+  direct           first wave  8 requests in 13.84 s (slowest 13.83 s), model calls 8, tokens 8156 in + 1992 out, judge calls 0, correct 3/4  {'direct': 8}
+  direct           same again  8 requests in 13.69 s (slowest 13.69 s), model calls 8, tokens 8156 in + 1986 out, judge calls 0, correct 3/4  {'direct': 8}
+  direct           reworded    7 requests in  6.83 s (slowest  6.82 s), model calls 7, tokens 7132 in + 984 out, judge calls 0, correct 3/4  {'direct': 7}
+  gateway-exact    first wave  8 requests in  7.62 s (slowest  7.62 s), model calls 5, tokens 5105 in + 1011 out, judge calls 0, correct 3/4  {'merged': 3, 'upstream': 5}
+  gateway-exact    same again  8 requests in  0.01 s (slowest  0.01 s), model calls 0, tokens 0 in + 0 out, judge calls 0, correct 3/4  {'cache': 8}
+  gateway-exact    reworded    7 requests in  2.48 s (slowest  2.48 s), model calls 4, tokens 4077 in + 350 out, judge calls 0, correct 3/4  {'upstream': 4, 'merged': 3}
+  gateway-semantic first wave  8 requests in  7.33 s (slowest  7.33 s), model calls 5, tokens 5105 in + 954 out, judge calls 0, correct 3/4  {'upstream': 5, 'merged': 3}
+  gateway-semantic same again  8 requests in  0.01 s (slowest  0.01 s), model calls 0, tokens 0 in + 0 out, judge calls 0, correct 3/4  {'cache': 8}
+  gateway-semantic reworded    7 requests in  0.79 s (slowest  0.79 s), model calls 0, tokens 0 in + 0 out, judge calls 7, correct 3/4  {'similar': 7}
+
+Failed checks, read from the results file: the budget question in every mode and every wave
+answered "It does not say."
+
+Reworded wave, semantic mode, read from the results file:
+report similar 0.66 | **Meeting Report**  **Date:** Not specified (meeting transcript does not provide
+report similar 0.64 | **Meeting Report**  **Date:** Not specified (meeting transcript does not provide
+report similar 0.67 | **Meeting Report**  **Date:** Not specified (meeting transcript does not provide
+deadline similar 0.73 | The database migration must be finished by March 14.
+deadline similar 0.71 | The database migration must be finished by March 14.
+owner similar 0.79 | Priya Shah owns the database migration.
+budget similar 0.76 | It does not say.

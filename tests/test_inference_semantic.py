@@ -1,5 +1,7 @@
 """Semantic reuse inside the inference gateway: served only when verified in active mode."""
 
+import asyncio
+
 from fakes import FakeClock, FakeProvider
 
 from multi_agent_ai_systems.cache import RecordCache
@@ -249,3 +251,15 @@ async def test_the_earlier_question_is_not_returned_unless_the_log_is_on():
     assert result.source == "similar"
     assert result.similar_to is None
     assert result.similarity > 0.9
+
+async def test_identical_requests_in_flight_share_one_judgement():
+    gateway, provider, _, judge, _ = make()
+    await gateway.generate(ask(LARGEST), workload="team-a")
+    results = await asyncio.gather(
+        *(gateway.generate(ask(BIGGEST), workload="team-a") for _ in range(3))
+    )
+
+    assert [r.source for r in results] == ["similar"] * 3
+    assert judge.calls == 1  # one lookup for the three, not three
+    assert provider.calls == 1
+    assert gateway.stats.workload("default").semantic_hits == 3

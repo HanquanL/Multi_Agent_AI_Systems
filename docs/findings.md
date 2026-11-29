@@ -681,3 +681,70 @@ Limits: one run each, one machine, one 1k transcript and one paraphrase for the 
 test-set comparison is exploratory and between two single runs. Whether reuse pays when the
 reused answer is expensive (a long report) is not measured yet.
 Raw output: [runs/2026-11-29-small-judge.txt](runs/2026-11-29-small-judge.txt)
+
+## F36. Semantic reuse pays when the reused answer is long: a reworded report came back in 0.07-0.60 s instead of 2.7-6.1 s
+*2026-11-29 · verified (one run per length, one machine; reports not checked for correctness)*
+
+The meeting benchmark gained a ninth request: the detailed report asked again in other words
+("Give me a thorough write-up of this meeting that covers the decisions, the owners, the dates
+and anything still open."). With the `qwen2.5:3b` judge (F35), the gateway judged it the same as
+the earlier report at 1k, 4k and 8k and served that report:
+
+| Transcript | Regenerated directly | Regenerated, exact-match gateway | Reused, semantic gateway |
+|---|---|---|---|
+| 1k | 2.81 s | 3.07 s | 0.07 s |
+| 4k | 2.69 s | 5.18 s | 0.33 s |
+| 8k | 5.19 s | 6.05 s | 0.60 s |
+
+For the whole nine-request session, semantic reuse was now the fastest mode: 5.8 s against 8.3 s
+with exact-match reuse and 11.4 s direct at 1k, 7.4 s against 11.8 s and 13.4 s at 4k, and
+10.8 s against 15.3 s and 20.7 s at 8k (45-49% less than direct). At 8k it read 36,080 input
+tokens against 50,527 and 64,945, for 289 judge prompt tokens.
+
+With F35 this gives the break-even. One semantic reuse costs about 0.1-0.6 s here (embedding
+and judging, models resident). Reusing a short answer that regenerates in 0.13-0.16 s lost
+time; reusing a report that regenerates in 2.7-6.1 s saved most of it. Semantic lookup is
+worth its cost only for requests whose answers are expensive, which supports gating it on
+expected size (`--semantic-min-tokens`); these timings give a starting point for that gate.
+
+Limits: one run per length, one machine, one reworded report and one reworded short question;
+both reuses were judged correctly, which is two cases, by a judge that erred more on the test
+set (F35). The reused report was not checked against the transcript. `ollama ps` was not taken
+during the 16k run; the 0.3-0.6 s reuses and normal timings after them suggest no model swap.
+Regeneration times vary with answer length (2.69 s and 5.18 s for the same request at 4k).
+Raw output: [runs/2026-11-29-reworded-report.txt](runs/2026-11-29-reworded-report.txt)
+
+## F37. With agents asking at the same moment, merging and caching cut a three-wave session from 34.4 s to 10.1 s; semantic reuse cut it to 8.1 s
+*2026-11-29 · verified (one run, 1k transcript, one machine)*
+
+`bench/concurrency_eval.py` sent three waves of requests about one 1k-token transcript, each
+wave all at once: a first wave with duplicates (the same report three times, the same deadline
+question twice, plus a reworded report, the owner and the budget), the same wave again, and the
+same intents reworded (seven requests, with duplicates among them).
+
+| Wave | Direct | Gateway, exact reuse | Gateway, semantic reuse |
+|---|---|---|---|
+| First (8 requests) | 13.84 s, 8 calls | 7.62 s, 5 calls | 7.33 s, 5 calls |
+| Same again (8) | 13.69 s, 8 calls | 0.01 s, 0 calls | 0.01 s, 0 calls |
+| Reworded (7) | 6.83 s, 7 calls | 2.48 s, 4 calls | 0.79 s, 0 calls, 7 judgements |
+| Session | 34.4 s, 23 calls | 10.1 s, 9 calls | 8.1 s, 5 calls |
+
+In the first wave the three identical reports and the two identical deadline questions each
+made one model call (sources: 5 upstream, 3 merged), and the wave finished 45% sooner than
+direct. In the reworded wave, exact-match reuse still merged the duplicates among themselves;
+semantic reuse served all seven from the first wave's answers.
+
+Two limits showed. The reworded report in the first wave was generated separately in both
+gateway modes, because it arrived while the original was still being generated: the gateway
+reuses only finished answers and does not merge differently worded requests in flight. And the
+reworded wave made 7 judgements for 4 distinct wordings: identical requests arriving together
+each ran their own semantic lookup, because the lookup happens before requests are merged.
+
+Reuse carried a wrong answer along. The budget question answered "It does not say." in every
+mode and wave, direct included (the model's error), and the semantic wave served that answer to
+the reworded budget question.
+
+Limits: one run, one 1k transcript, one machine. Ollama's own concurrency (OLLAMA_NUM_PARALLEL,
+not set) affects the direct waves and was not measured; all modes ran under the same setting.
+Reports were not checked for correctness.
+Raw output: [runs/2026-11-29-concurrency.txt](runs/2026-11-29-concurrency.txt)

@@ -247,12 +247,14 @@ class InferenceGateway:
             self._add_overhead(counts, start, 0.0)
             return self._generation(record.data, version, source, age)
 
-        reuse = await self._semantic_lookup(
-            key, request, specs, version, max_age, data_max_age, workload, agent
+        # Merge first, then look for a similar question: identical requests arriving together
+        # share one lookup and one judgement, not one each.
+        ticket = _Ticket()
+        record, reuse = await self._merger.get(
+            key, ticket, request, specs, max_age, data_max_age, workload, agent, version
         )
-        if reuse.served is not None:
-            record, age, decision = reuse.served
-            self._alias(key, record, age)
+        if reuse.served is not None:  # every caller that gets the reused answer avoided a call
+            _, age, decision = reuse.served
             counts.semantic_hits += 1
             counts.semantic_prompt_tokens_avoided_est += estimate_prompt_tokens(request)
             counts.semantic_completion_tokens_avoided_est += record.data["completion_tokens"]
@@ -266,12 +268,6 @@ class InferenceGateway:
             )
 
         counts.misses += 1
-        ticket = _Ticket()
-        record = await self._merger.get(
-            key, ticket, request, specs, data_max_age, workload, agent, version, reuse.entry
-        )
-        if reuse.log is not None and self.semantic.show_log:
-            reuse.log["generated_answer"] = record.data["text"]
         if ticket.started:
             self._add_overhead(counts, start, record.data["generation_seconds"])
             return self._generation(record.data, version, "upstream", 0.0)
@@ -291,14 +287,23 @@ class InferenceGateway:
         ticket: _Ticket,
         request: GenerationRequest,
         specs: tuple[str, ...],
+        max_age: float | None,
         data_max_age: float | None,
         workload: str,
         agent: str,
         version: str,
-        entry: IndexEntry | None,
-    ) -> Record:
-        """Runs once per merged generation, charged to the workload that started it."""
+    ) ->tuple[Record, _Semantic]:
+        """Runs once per key among requests that arrive together, charged to the workload that
+        started it: first the semantic lookup, then, if nothing was served, one generation.
+        Callers who join share the starter's lookup, including its max_age."""
         ticket.started = True
+        reuse = await self._semantic_lookup(
+            key, request, specs, version, max_age, data_max_age, workload, agent
+        )
+        if reuse.served is not None:
+            record, age, _ = reuse.served
+            self._alias(key, record, age)
+            return record, reuse
         grounded, dependencies = await self._ground(
             request, specs, data_max_age, workload, agent
         )
@@ -320,9 +325,11 @@ class InferenceGateway:
             if self.cache.put(record):
                 self._stored_at[key] = self._clock.now()
                 stored = True
-            if stored and entry is not None and self.semantic is not None:
-                self.semantic.index.add(entry)  # only answers that can be served are indexed
-        return record
+            if stored and reuse.entry is not None and self.semantic is not None:
+                self.semantic.index.add(reuse.entry)  # only answers that can be served are indexed
+        if reuse.log is not None and self.semantic.show_log:
+            reuse.log["generated_answer"] = record.data["text"]
+        return record, reuse
 
     def _normalize(self, context: Sequence[str]) -> tuple[str, ...]:
         if not context:

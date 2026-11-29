@@ -5,9 +5,7 @@ from collections.abc import Callable, Coroutine
 from functools import partial
 from typing import Any
 
-from multi_agent_ai_systems.connectors.base import Record
-
-Fetch = Callable[..., Coroutine[Any, Any, Record]]  # fetch(key, *context)
+Fetch = Callable[..., Coroutine[Any, Any, Any]]  # fetch(key, *context); the data path returns a Record
 
 
 class RequestMerger:
@@ -21,10 +19,10 @@ class RequestMerger:
 
     def __init__(self, fetch: Fetch):
         self._fetch = fetch
-        self._inflight: dict[str, asyncio.Task[Record]] = {}
+        self._inflight: dict[str, asyncio.Task[Any]] = {}
         self.fetches_started = 0
 
-    async def get(self, key: str, *context: Any) -> Record:
+    async def get(self, key: str, *context: Any) -> Any:
         """context (e.g. who is asking) is passed to fetch only when this call starts the
         fetch: the caller that starts a fetch is charged for it, callers who join are not."""
         task = self._inflight.get(key)
@@ -35,7 +33,7 @@ class RequestMerger:
             self.fetches_started += 1
         return await asyncio.shield(task)
 
-    def _finished(self, key: str, task: asyncio.Task[Record]) -> None:
+    def _finished(self, key: str, task: asyncio.Task[Any]) -> None:
         if self._inflight.get(key) is task:
             del self._inflight[key]
         if not task.cancelled():

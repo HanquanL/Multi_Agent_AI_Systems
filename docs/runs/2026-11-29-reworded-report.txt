@@ -1,0 +1,115 @@
+Reworded long report in the meeting benchmark, 2026-11-29 (F36)
+
+Change to bench/meeting_eval.py before these runs: a ninth step, "long output paraphrase",
+after the repeated report: "Give me a thorough write-up of this meeting that covers the
+decisions, the owners, the dates and anything still open." (max_tokens 1200), against the
+earlier "Write a detailed report of this meeting: decisions, owners, dates and open items."
+No reject-only rule fires on this pair, so the judge decides. Reports are not checked for
+correctness. Judge qwen2.5:3b (F35); JUDGE_MODEL in the script set to it for the warm-up.
+
+Run 1: llama3.2:3b, 1k transcript.
+Gateway: --llm-model llama3.2:3b --llm-db meeting.db (fresh) --semantic semantic-team=active
+         --min-similarity 0.8 --judge-model qwen2.5:3b
+Command: uv run python bench/meeting_eval.py --model llama3.2:3b --sizes 1000
+Results: bench/results/meeting-llama3.2_3b-direct+gateway-exact+gateway-semantic-2026-11-29.jsonl
+
+=== transcript about 1000 tokens
+  direct           exact repeat        direct       0.28s  correct True
+  direct           exact repeat        direct       0.11s  correct True
+  direct           paraphrase          direct       0.14s  correct True
+  direct           different question  direct       0.09s  correct True
+  direct           changed document    direct       0.19s  correct True
+  direct           output requirement  direct       0.62s  correct None
+  direct           long output         direct       3.64s  correct None
+  direct           long output repeat  direct       3.57s  correct None
+  direct           long output paraphrase direct       2.81s  correct None
+  direct total: 11.4 s, model calls 9, tokens 9172 in + 1571 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-exact    exact repeat        upstream     0.60s  correct True
+  gateway-exact    exact repeat        cache        0.00s  correct True
+  gateway-exact    paraphrase          upstream     0.13s  correct True
+  gateway-exact    different question  upstream     0.09s  correct True
+  gateway-exact    changed document    upstream     0.19s  correct True
+  gateway-exact    output requirement  upstream     0.64s  correct None
+  gateway-exact    long output         upstream     3.61s  correct None
+  gateway-exact    long output repeat  cache        0.00s  correct None
+  gateway-exact    long output paraphrase upstream     3.07s  correct None
+  gateway-exact total: 8.3 s, model calls 7, tokens 7148 in + 1081 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-semantic exact repeat        upstream     0.66s  correct True
+  gateway-semantic exact repeat        cache        0.00s  correct True
+  gateway-semantic paraphrase          similar      0.35s  correct True
+  gateway-semantic different question  upstream     0.11s  correct True
+  gateway-semantic changed document    upstream     0.21s  correct True
+  gateway-semantic output requirement  upstream     0.61s  correct None
+  gateway-semantic long output         upstream     3.77s  correct None
+  gateway-semantic long output repeat  cache        0.00s  correct None
+  gateway-semantic long output paraphrase similar      0.07s  correct None
+  gateway-semantic total: 5.8 s, model calls 5, tokens 5095 in + 633 out, judge calls 2 (289 tokens), correct 5/5
+
+Run 2: llama3.2-3b-16k:latest, 4k and 8k transcripts. Same gateway flags with
+--llm-model llama3.2-3b-16k:latest. `ollama ps` was not taken during this run.
+Command: uv run python bench/meeting_eval.py --model llama3.2-3b-16k:latest --sizes 4000 8000
+Results: bench/results/meeting-llama3.2-3b-16k_latest-direct+gateway-exact+gateway-semantic-2026-11-29.jsonl
+
+=== transcript about 4000 tokens
+  direct           exact repeat        direct       0.76s  correct True
+  direct           exact repeat        direct       0.12s  correct True
+  direct           paraphrase          direct       0.15s  correct True
+  direct           different question  direct       0.10s  correct True
+  direct           changed document    direct       0.46s  correct True
+  direct           output requirement  direct       0.99s  correct None
+  direct           long output         direct       4.07s  correct None
+  direct           long output repeat  direct       4.07s  correct None
+  direct           long output paraphrase direct       2.69s  correct None
+  direct total: 13.4 s, model calls 9, tokens 33076 in + 1522 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-exact    exact repeat        upstream     1.10s  correct True
+  gateway-exact    exact repeat        cache        0.00s  correct True
+  gateway-exact    paraphrase          upstream     0.14s  correct True
+  gateway-exact    different question  upstream     0.10s  correct True
+  gateway-exact    changed document    upstream     0.45s  correct True
+  gateway-exact    output requirement  upstream     1.00s  correct None
+  gateway-exact    long output         upstream     3.83s  correct None
+  gateway-exact    long output repeat  cache        0.00s  correct None
+  gateway-exact    long output paraphrase upstream     5.18s  correct None
+  gateway-exact total: 11.8 s, model calls 7, tokens 25740 in + 1276 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-semantic exact repeat        upstream     1.07s  correct True
+  gateway-semantic exact repeat        cache        0.00s  correct True
+  gateway-semantic paraphrase          similar      0.32s  correct True
+  gateway-semantic different question  upstream     0.12s  correct True
+  gateway-semantic changed document    upstream     0.47s  correct True
+  gateway-semantic output requirement  upstream     1.02s  correct None
+  gateway-semantic long output         upstream     4.03s  correct None
+  gateway-semantic long output repeat  cache        0.00s  correct None
+  gateway-semantic long output paraphrase similar      0.33s  correct None
+  gateway-semantic total: 7.4 s, model calls 5, tokens 18375 in + 625 out, judge calls 2 (289 tokens), correct 5/5
+
+=== transcript about 8000 tokens
+  direct           exact repeat        direct       1.59s  correct True
+  direct           exact repeat        direct       0.14s  correct True
+  direct           paraphrase          direct       0.16s  correct True
+  direct           different question  direct       0.12s  correct True
+  direct           changed document    direct       0.93s  correct True
+  direct           output requirement  direct       1.55s  correct None
+  direct           long output         direct       5.58s  correct None
+  direct           long output repeat  direct       5.43s  correct None
+  direct           long output paraphrase direct       5.19s  correct None
+  direct total: 20.7 s, model calls 9, tokens 64945 in + 1938 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-exact    exact repeat        upstream     1.93s  correct True
+  gateway-exact    exact repeat        cache        0.00s  correct True
+  gateway-exact    paraphrase          upstream     0.16s  correct True
+  gateway-exact    different question  upstream     0.12s  correct True
+  gateway-exact    changed document    upstream     0.95s  correct True
+  gateway-exact    output requirement  upstream     1.58s  correct None
+  gateway-exact    long output         upstream     4.48s  correct None
+  gateway-exact    long output repeat  cache        0.00s  correct None
+  gateway-exact    long output paraphrase upstream     6.05s  correct None
+  gateway-exact total: 15.3 s, model calls 7, tokens 50527 in + 1295 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-semantic exact repeat        upstream     1.97s  correct True
+  gateway-semantic exact repeat        cache        0.00s  correct True
+  gateway-semantic paraphrase          similar      0.31s  correct True
+  gateway-semantic different question  upstream     0.14s  correct True
+  gateway-semantic changed document    upstream     0.95s  correct True
+  gateway-semantic output requirement  upstream     1.57s  correct None
+  gateway-semantic long output         upstream     5.20s  correct None
+  gateway-semantic long output repeat  cache        0.00s  correct None
+  gateway-semantic long output paraphrase similar      0.60s  correct None
+  gateway-semantic total: 10.8 s, model calls 5, tokens 36080 in + 690 out, judge calls 2 (289 tokens), correct 5/5
