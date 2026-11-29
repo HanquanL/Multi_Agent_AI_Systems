@@ -27,6 +27,7 @@ class OpenAICompatibleProvider(InferenceProvider):
         name: str = "openai-compatible",
         api_key: str | None = None,
         version: str | None = None,  # pin it when the API cannot identify the exact model
+        runtime_version_url: str | None = None,  # e.g. Ollama's /api/version; joins the version
         version_ttl: float = 300.0,
         timeout: float = 300.0,  # local models can take minutes
         clock: Clock | None = None,
@@ -37,6 +38,7 @@ class OpenAICompatibleProvider(InferenceProvider):
         self.limits = limits
         self._base_url = base_url.rstrip("/")
         self._pinned_version = version
+        self._runtime_version_url = runtime_version_url
         self._version_ttl = version_ttl
         self._version: str | None = None
         self._version_checked = 0.0
@@ -78,7 +80,29 @@ class OpenAICompatibleProvider(InferenceProvider):
             raise SourceError(
                 f"{self.name} does not serve model {self.model}; it serves: {served}"
             )
-        return f"{self.model}@{entry.get('created', 'unknown')}"
+        version = f"{self.model}@{entry.get('created', 'unknown')}"
+        if self._runtime_version_url is None:
+            return version
+        return f"{version}+runtime-{await self._runtime_version()}"
+
+    async def _runtime_version(self) -> str:
+        """The version of the server that runs the model: a runtime update can change outputs
+        even when the model files did not change (F26)."""
+        try:
+            response = await self._client.get(self._runtime_version_url)
+        except httpx.TimeoutException as exc:
+            raise SourceError(f"timed out asking {self.name} for its version") from exc
+        except httpx.TransportError as exc:
+            raise SourceError(f"network error asking {self.name} for its version: {exc}") from exc
+        if response.status_code != 200:
+            raise SourceError(f"HTTP {response.status_code} asking {self.name} for its version")
+        try:
+            version = response.json()["version"]
+            if not isinstance(version, str) or not version:
+                raise ValueError("no version")
+            return version
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SourceError(f"unexpected version response from {self.name}") from exc
 
     async def generate(self, request: GenerationRequest) -> Completion:
         payload: dict[str, Any] = {

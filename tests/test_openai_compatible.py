@@ -211,3 +211,43 @@ async def test_bad_embedding_responses_are_source_errors(body):
     async with make(replies(body)) as provider:
         with pytest.raises(SourceError):
             await provider.embed("hello")
+
+RUNTIME_URL = "http://llm.test/api/version"
+
+
+def serving(runtime):
+    """Answers the model list, and the runtime version from runtime[0]."""
+
+    def handler(request):
+        if request.url.path == "/api/version":
+            return httpx.Response(200, json={"version": runtime[0]})
+        return httpx.Response(200, json=MODELS)
+
+    return handler
+
+
+async def test_the_runtime_version_joins_the_model_version():
+    async with make(serving(["0.40.19"]), runtime_version_url=RUNTIME_URL) as provider:
+        assert await provider.model_version() == "small@100+runtime-0.40.19"
+
+
+async def test_a_runtime_update_changes_the_version_after_the_ttl():
+    clock = FakeClock()
+    runtime = ["0.40.15"]
+    async with make(serving(runtime), runtime_version_url=RUNTIME_URL, clock=clock) as provider:
+        first = await provider.model_version()
+        runtime[0] = "0.40.16"
+        clock.advance(301)
+        second = await provider.model_version()
+    assert (first, second) == ("small@100+runtime-0.40.15", "small@100+runtime-0.40.16")
+
+
+async def test_an_unanswered_runtime_version_is_an_error():
+    def handler(request):
+        if request.url.path == "/api/version":
+            return httpx.Response(404)
+        return httpx.Response(200, json=MODELS)
+
+    async with make(handler, runtime_version_url=RUNTIME_URL) as provider:
+        with pytest.raises(SourceError, match="version"):
+            await provider.model_version()

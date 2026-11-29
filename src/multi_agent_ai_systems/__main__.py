@@ -23,7 +23,7 @@ from multi_agent_ai_systems.connectors.edgar_service import (
 )
 from multi_agent_ai_systems.connectors.openai_compatible import OpenAICompatibleProvider
 from multi_agent_ai_systems.gateway import Gateway
-from multi_agent_ai_systems.inference import InferenceGateway
+from multi_agent_ai_systems.inference import InferenceGateway, LimitedProvider
 from multi_agent_ai_systems.llm import ModelPrice, ProviderLimits
 from multi_agent_ai_systems.scheduling import PrefixScheduler
 from multi_agent_ai_systems.semantic import (
@@ -72,9 +72,12 @@ def build_semantic(args: argparse.Namespace) -> SemanticReuse | None:
         return None
     limits = ProviderLimits(RateLimit(args.llm_rpm, 60.0))
 
-    def provider(model: str) -> OpenAICompatibleProvider:
-        return OpenAICompatibleProvider(
-            args.llm_url, model, limits=limits, name=args.llm_provider, api_key=llm_api_key()
+    def provider(model: str) -> LimitedProvider:
+        return LimitedProvider(
+            OpenAICompatibleProvider(
+                args.llm_url, model, limits=limits, name=args.llm_provider, api_key=llm_api_key()
+            ),
+            safety_factor=0.8,
         )
 
     return SemanticReuse(
@@ -97,6 +100,7 @@ def build_inference(args: argparse.Namespace, facts: FactService | None) -> Infe
         name=args.llm_provider,
         api_key=llm_api_key(),
         version=args.llm_version,
+        runtime_version_url=args.llm_runtime_version_url,
     )
     return InferenceGateway(
         provider,
@@ -147,6 +151,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--llm-provider", default="ollama", help="provider name, part of the key")
     parser.add_argument("--llm-version", help="pin the model version instead of looking it up")
+    parser.add_argument(
+        "--llm-runtime-version-url",
+        metavar="URL",
+        help="URL that returns the model server's version, made part of the model version "
+        "(for Ollama: http://localhost:11434/api/version)",
+    )
     parser.add_argument("--llm-rpm", type=int, default=60, help="provider requests per minute")
     parser.add_argument("--llm-tpm", type=int, help="provider tokens per minute, if limited")
     parser.add_argument("--llm-cache-mb", type=int, default=64, help="LLM cache capacity in MB")

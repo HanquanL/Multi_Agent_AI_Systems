@@ -86,7 +86,7 @@ async def test_a_verified_paraphrase_reuses_the_answer_in_active_mode():
     assert result.similarity > 0.9
     assert provider.calls == 1
     assert gateway.stats.semantic["verified"] == 1
-    assert gateway.stats.workload("default").semantic_hits == 1
+    assert gateway.stats.workload("team-a").semantic_hits == 1
 
 
 async def test_a_rule_conflict_generates_without_asking_the_judge():
@@ -239,7 +239,7 @@ async def test_semantic_savings_are_counted_apart_as_estimates():
     await gateway.generate(ask(LARGEST), workload="team-a")
     await gateway.generate(ask(BIGGEST), workload="team-a")
 
-    counts = gateway.stats.workload("default")
+    counts = gateway.stats.workload("team-a")
     assert counts.prompt_tokens_avoided == 0  # measured savings: none
     assert counts.semantic_prompt_tokens_avoided_est == len(BIGGEST) // 4 + 4
     assert counts.semantic_completion_tokens_avoided_est == 2  # "an answer"
@@ -262,4 +262,4 @@ async def test_identical_requests_in_flight_share_one_judgement():
     assert [r.source for r in results] == ["similar"] * 3
     assert judge.calls == 1  # one lookup for the three, not three
     assert provider.calls == 1
-    assert gateway.stats.workload("default").semantic_hits == 3
+    assert gateway.stats.workload("team-a").semantic_hits == 3

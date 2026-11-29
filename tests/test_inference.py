@@ -8,7 +8,7 @@ from fakes import FakeClock, FakeProvider
 
 from multi_agent_ai_systems.cache import RecordCache
 from multi_agent_ai_systems.connectors.base import RateLimit, SourceError, ThrottledError
-from multi_agent_ai_systems.inference import InferenceGateway, InputTruncatedError
+from multi_agent_ai_systems.inference import InferenceGateway, InputTruncatedError, LimitedProvider
 from multi_agent_ai_systems.llm import (
     GenerationRequest,
     Message,
@@ -249,3 +249,59 @@ async def test_a_long_input_the_model_did_read_passes():
     result = await llm.generate(request)
     assert result.source == "upstream"
     assert llm.stats.truncated_inputs == 0
+
+from multi_agent_ai_systems.inference import MAX_TRACKED_WORKLOADS, InferenceStats
+
+
+async def test_stats_are_kept_per_workload():
+    gateway, _, _ = make()
+    await gateway.generate(req(), workload="team-a")
+    await gateway.generate(req(), workload="team-a")
+    await gateway.generate(req(), workload="team-b")
+
+    team_a = gateway.stats.workload("team-a")
+    team_b = gateway.stats.workload("team-b")
+    assert (team_a.calls, team_a.cache_hits) == (1, 1)
+    assert (team_b.calls, team_b.cache_hits) == (1, 0)
+    assert "default" not in gateway.stats.by_workload
+
+
+def test_workload_counters_are_capped():
+    stats = InferenceStats()
+    for n in range(MAX_TRACKED_WORKLOADS + 5):
+        stats.workload(f"w{n}").calls += 1
+    assert len(stats.by_workload) == MAX_TRACKED_WORKLOADS + 1  # plus "other"
+    assert stats.by_workload["other"].calls == 5
+
+
+
+class FakeEmbedder(FakeProvider):
+    async def embed(self, text):
+        self.calls += 1
+        return (1.0, 0.0)
+
+
+async def test_calls_the_gateway_makes_for_itself_pass_the_provider_limits():
+    inner = FakeEmbedder()
+    limited = LimitedProvider(inner, clock=FakeClock())
+    await limited.generate(req())
+    await limited.embed("question")
+
+    assert inner.calls == 2
+    admitted = sum(stats.admitted for stats in limited.limiter.stats.values())
+    assert admitted == 2  # both calls went through the limiter
+    assert await limited.model_version() == "v1"
+    limited.close()
+
+
+async def test_a_limited_provider_waits_when_its_limit_is_used_up():
+    clock = FakeClock()
+    inner = FakeProvider()
+    inner.limits = ProviderLimits(RateLimit(1, 60.0))  # one call per minute
+    limited = LimitedProvider(inner, clock=clock)
+    await limited.generate(req())
+    await limited.generate(req())
+
+    assert inner.calls == 2
+    assert clock.now() >= 60.0  # the second call waited for the window to pass
+    limited.close()

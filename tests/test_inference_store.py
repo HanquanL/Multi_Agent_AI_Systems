@@ -70,7 +70,7 @@ async def test_answer_survives_restart_and_a_day_without_another_llm_call(env): 
     assert second.age_seconds == pytest.approx(DAY)
     assert env.provider.calls == 1  # the requirement: no second LLM call
 
-    counts = env.gateway.stats.workload("default")
+    counts = env.gateway.stats.workload(TEAM)
     assert (counts.cache_hits, counts.store_hits, counts.calls) == (1, 1, 0)
     assert (counts.prompt_tokens_avoided, counts.completion_tokens_avoided) == (1, 2)
 

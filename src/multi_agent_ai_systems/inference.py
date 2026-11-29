@@ -79,7 +79,7 @@ class InputTruncatedError(SourceError):
 
 TRUNCATION_MIN_TOKENS = 512  # shorter requests are not checked; the estimate is too rough
 TRUNCATION_RATIO = 0.5  # reported input below half the estimate counts as truncated
-
+MAX_TRACKED_WORKLOADS = 1000  # workload names are chosen by callers until access keys exist
 
 @dataclass(frozen=True)
 class Grounding:
@@ -130,13 +130,17 @@ class InferenceCounts:
 
 @dataclass
 class InferenceStats:
-    by_workload: dict[str, InferenceCounts] = field(default_factory=dict)  # per quota bucket
+    by_workload: dict[str, InferenceCounts] = field(default_factory=dict)  # per workload name
     changed_probes: Counter[str] = field(default_factory=Counter)  # by probe name
     semantic: Counter[str] = field(default_factory=Counter)  # semantic reuse decisions
     truncated_inputs: int = 0  # calls whose input the backend visibly cut short
 
-    def workload(self, bucket: str) -> InferenceCounts:
-        return self.by_workload.setdefault(bucket, InferenceCounts())
+    def workload(self, name: str) -> InferenceCounts:
+        """Counters for one workload, by the name the caller gave. Past MAX_TRACKED_WORKLOADS
+        distinct names, new names share the counters of "other"."""
+        if name not in self.by_workload and len(self.by_workload) >= MAX_TRACKED_WORKLOADS:
+            name = "other"
+        return self.by_workload.setdefault(name, InferenceCounts())
 
 
 @dataclass
@@ -154,6 +158,49 @@ class _Semantic:
     log: dict[str, Any] | None = None
     served: tuple[Record, float, ReuseDecision] | None = None
 
+class LimitedProvider(InferenceProvider):
+    """A provider whose every call first passes its own request and token limits. For models
+    the gateway calls on its own behalf, such as the semantic judge and the embedding model,
+    which would otherwise bypass the limits the provider declares. If the same model also
+    answers requests, the two limiters do not share one account limit."""
+
+    def __init__(
+        self,
+        provider: InferenceProvider,
+        *,
+        safety_factor: float = 1.0,
+        clock: Clock | None = None,
+        workload: str = "gateway",
+    ):
+        self.inner = provider
+        self.name = provider.name
+        self.model = provider.model
+        self.limits = provider.limits
+        self.workload = workload
+        self.limiter = RateLimiter(provider.limits.requests, safety_factor=safety_factor, clock=clock)
+        tokens = provider.limits.tokens
+        self.token_limiter = (
+            RateLimiter(tokens, safety_factor=safety_factor, clock=clock) if tokens else None
+        )
+
+    async def model_version(self) -> str:
+        return await self.inner.model_version()
+
+    async def generate(self, request: GenerationRequest) -> Completion:
+        if self.token_limiter is not None:
+            await self.token_limiter.acquire(self.workload, cost=estimate_tokens(request))
+        await self.limiter.acquire(self.workload)
+        return await self.inner.generate(request)
+
+    async def embed(self, text: str) -> tuple[float, ...]:
+        await self.limiter.acquire(self.workload)
+        return await self.inner.embed(text)
+
+    def close(self) -> None:
+        self.limiter.close()
+        if self.token_limiter is not None:
+            self.token_limiter.close()
+            
 class InferenceGateway:
     def __init__(
         self,
@@ -564,7 +611,7 @@ class InferenceGateway:
         return self.backoff_seconds
 
     def _counts(self, workload: str) -> InferenceCounts:
-        return self.stats.workload(self.limiter.policy.bucket(workload))
+        return self.stats.workload(workload)
 
     def _add_overhead(self, counts: InferenceCounts, start: float, generation: float) -> None:
         counts.overhead_seconds += self._clock.now() - start - generation
