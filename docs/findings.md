@@ -562,3 +562,85 @@ read, not that the model reasons well over 16,000 tokens. The check catches whol
 dropped, as seen here; a partial cut near the limit, or a backend that reports no usage, would
 pass it. The 16k model needs more memory; whether it stayed fully on the GPU was not recorded.
 Raw output: [runs/2026-11-29-context-probe.txt](runs/2026-11-29-context-probe.txt)
+
+## F33. On long transcripts the gateway cuts calls and tokens and removes repeated long outputs; the first benchmark design confounds time and one question
+*2026-11-29 · verified for counts; times and one correctness check not comparable (first design, one run)*
+
+`bench/meeting_eval.py` sent the same 8 requests about a generated meeting transcript three
+ways at about 1k, 4k, 8k and 14k tokens, with `llama3.2-3b-16k` (F32).
+
+Calls and tokens fell as designed at every length: 8 model calls direct, 6 through the gateway
+with exact-match reuse, 5 with semantic reuse. At 14k the input tokens processed were 100,358,
+75,266 and 62,720 (25% and 38% fewer). A repeated detailed report came back from the cache in
+0.00 s, while generating it again directly took 2.30 s, 3.38 s, 4.03 s and 4.67 s as the
+transcript grew. When the transcript changed version, no mode served the old answer: up to 8k
+all three answered "April 4"; at 14k all three failed to find a date, which is the model's
+error, not reuse.
+
+Ollama's own prompt cache already makes an immediate exact repeat cheap: the second identical
+direct call took 0.10-0.53 s against 0.26-3.25 s for the first. Where the backend's cache is
+warm, the gateway's extra saving on exact repeats is mostly output generation; it is larger
+when the backend cache has been displaced, and on a provider that bills every input token.
+
+Semantic reuse was slower than no reuse on this machine. The 7B judge and the 16k answer model
+did not fit on the GPU together: `ollama ps`, taken three times during the 8k and 14k runs,
+never showed the judge loaded. Each judgement loaded the judge (the reused paraphrase took
+8.7 s every time) and the next request reloaded the answer model (3.0-5.5 s, against 0.1 s in
+the exact-match run). Verification costs GPU memory as well as tokens and time.
+
+Answer quality, not reuse, set correctness at length. At 14k the model said the transcript
+did not mention a deadline in most runs. Identical requests at temperature 0 gave different
+answers in different modes ("It does not say." against "... does not mention a specific
+deadline ..."), likely from the backend's cache state; caching makes later answers consistent,
+not correct. Reuse inherits the first answer: at 14k the direct paraphrase found "March 14",
+while the semantic run reused an earlier answer that had not.
+
+Limits, and fixes before a rerun: the call meant to clear the backend's prompt cache between
+modes did not (the first exact-match request at 14k took 0.62 s after 3.25 s direct), so total
+times across modes are not comparable. The owner question was badly written: the decision line
+read "Marco: Decision: Priya Shah owns ..." and the model answered "Marco" at 8k and 14k. The
+answer check was loose: an answer saying the transcript "does not mention a specific deadline"
+and later naming March 14 counted as correct. One run, one machine, a template transcript.
+Raw output: [runs/2026-11-29-meeting-benchmark-v1.txt](runs/2026-11-29-meeting-benchmark-v1.txt)
+
+## F34. With a fair comparison, exact-match reuse saves 30-41% of the time on long-transcript sessions, mostly by not regenerating long answers; semantic reuse needs GPU memory this machine lacks
+*2026-11-29 · verified (one run per setting, one machine; second version of the benchmark)*
+
+The meeting benchmark was fixed after F33: each mode's transcript starts with its own first
+line, so the backend's cached prompt prefix cannot carry over between modes; decisions no
+longer name a speaker; and an answer that says the transcript is silent counts as wrong.
+
+With `llama3.2-3b-16k`, direct calls against the gateway with exact-match reuse, all 40 checked
+answers were correct in both modes at all four lengths (including the owner question and the
+14k deadline that F33's design had broken). The first request in each mode now took about the
+same time (14k: 2.97 s direct, 3.18 s through the gateway), so totals are comparable:
+
+| Transcript | Direct | Gateway, exact reuse | Saved | Input tokens saved |
+|---|---|---|---|---|
+| 1k | 8.8 s | 5.2 s | 3.6 s (41%) | 25% |
+| 4k | 10.9 s | 6.8 s | 4.1 s (38%) | 25% |
+| 8k | 13.9 s | 9.0 s | 4.9 s (35%) | 25% |
+| 14k | 18.5 s | 13.0 s | 5.5 s (30%) | 25% |
+
+Most of the saving is the repeated detailed report, which the gateway returned in 0.00 s
+against 3.79-5.65 s to regenerate. An immediate exact repeat of a short question cost only
+0.10-0.16 s directly, because the backend reuses the cached prompt; there the gateway adds
+little. The absolute saving grows with transcript length while the share falls, since the
+requests that are not reused grow too. The gateway's own cost showed on the first request of
+each mode: 0.2-0.3 s more than direct, flat across lengths.
+
+Semantic reuse could not be measured without model swapping on this machine. With the default
+`llama3.2:3b` and a 1k transcript, the reused paraphrase took 8.73 s and the next request
+2.99 s (0.09 s in the exact-match mode), the same as with the 16k model in F33 and unchanged
+after unloading the 16k model. Right after the run, `ollama ps` showed only the answer and
+embedding models loaded, and `nvidia-smi` reported 5,267 of 8,192 MiB in use on the RTX 3060
+Ti: with about 2.3 GB held outside these two models, the 4.8 GB judge does not fit beside
+them, so each judgement loads the judge and the next request reloads the answer model.
+(On 2026-11-24 all three models had fit; what else held GPU memory this time was not checked.)
+The paraphrase answer itself was correct and the gateway made 5 model calls against 6 and 8.
+
+Limits: one run per setting on one machine; a template transcript with three planted facts;
+temperature 0 and a 3B model. Times include the backend's own prompt cache within a mode, as
+real use would. The semantic result shows the cost of swapping, not the cost of judging with
+the judge resident. Ollama had updated itself to 0.40.19 by this run (0.40.16 in F32-F33).
+Raw output: [runs/2026-11-29-meeting-benchmark-v2.txt](runs/2026-11-29-meeting-benchmark-v2.txt)

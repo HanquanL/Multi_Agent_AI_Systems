@@ -1,0 +1,192 @@
+Long meeting transcript benchmark, first version, 2026-11-29 (F33)
+
+Purpose: several agents ask about the same long meeting transcript. The same 8 requests run
+three ways at four transcript lengths: direct model calls, the gateway with exact-match reuse
+only (workload exact-team), and the gateway with semantic reuse (workload semantic-team).
+
+Script: bench/meeting_eval.py (first version, not yet committed when run). The transcript is
+generated from template lines with three decisions inserted at 15%, 50% and 85%: owner
+"Priya Shah", deadline "March 14" (version 2 changes only the deadline, to "April 4"), budget
+"$48,000". Requests: system message, transcript as one user message, question as the last
+message. Steps: exact repeat (x2), paraphrase, different question (owner), changed document
+(version 2), output requirement (3 bullets, max 300), long output (detailed report, max 1200),
+long output repeat. Checked answers must contain the expected fact and none of the forbidden
+ones (version 2 must not say March 14); open-ended answers are not checked.
+Before each mode a short unrelated call ("Say OK.") was meant to clear the backend's cached
+prompt prefix; before the semantic mode the judge and embedding models were loaded.
+
+Gateway:
+  Remove-Item meeting.db* -ErrorAction SilentlyContinue;
+  uv run python -m multi_agent_ai_systems --http 8000 --llm-model llama3.2-3b-16k:latest
+      --llm-db meeting.db --semantic semantic-team=active --min-similarity 0.8
+Benchmark:
+  uv run python bench/meeting_eval.py --model llama3.2-3b-16k:latest
+Models: llama3.2-3b-16k:latest (llama3.2:3b with num_ctx 16384, F32), judge qwen2.5:7b,
+embeddings nomic-embed-text:latest; Ollama 0.40.16. Code at commit 5f97512 plus uncommitted
+connector error-message change. Results: bench/results/meeting-llama3.2-3b-16k_latest-2026-11-29.jsonl
+(an earlier file without ":latest" in its name holds a failed attempt: the gateway was started
+with the model name lacking ":latest" and refused every request).
+
+Output:
+=== transcript about 1000 tokens
+  direct           exact repeat        direct       0.26s  correct True
+  direct           exact repeat        direct       0.10s  correct True
+  direct           paraphrase          direct       0.14s  correct True
+  direct           different question  direct       0.12s  correct True
+  direct           changed document    direct       0.18s  correct True
+  direct           output requirement  direct       0.69s  correct None
+  direct           long output         direct       2.33s  correct None
+  direct           long output repeat  direct       2.30s  correct None
+  direct total: 6.1 s, model calls 8, tokens 8110 in + 819 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-exact    exact repeat        upstream     0.49s  correct True
+  gateway-exact    exact repeat        cache        0.00s  correct True
+  gateway-exact    paraphrase          upstream     0.13s  correct True
+  gateway-exact    different question  upstream     0.12s  correct True
+  gateway-exact    changed document    upstream     0.19s  correct True
+  gateway-exact    output requirement  upstream     0.71s  correct None
+  gateway-exact    long output         upstream     2.39s  correct None
+  gateway-exact    long output repeat  cache        0.00s  correct None
+  gateway-exact total: 4.0 s, model calls 6, tokens 6080 in + 473 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-semantic exact repeat        upstream     0.92s  correct True
+  gateway-semantic exact repeat        cache        0.00s  correct True
+  gateway-semantic paraphrase          similar      8.79s  correct True
+  gateway-semantic different question  upstream     3.01s  correct True
+  gateway-semantic changed document    upstream     0.26s  correct True
+  gateway-semantic output requirement  upstream     0.71s  correct None
+  gateway-semantic long output         upstream     2.60s  correct None
+  gateway-semantic long output repeat  cache        0.00s  correct None
+  gateway-semantic total: 16.3 s, model calls 5, tokens 5065 in + 479 out, judge calls 1 (135 tokens), correct 5/5
+
+=== transcript about 4000 tokens
+  direct           exact repeat        direct       0.72s  correct True
+  direct           exact repeat        direct       0.12s  correct True
+  direct           paraphrase          direct       0.14s  correct True
+  direct           different question  direct       0.10s  correct True
+  direct           changed document    direct       0.44s  correct True
+  direct           output requirement  direct       0.97s  correct None
+  direct           long output         direct       3.41s  correct None
+  direct           long output repeat  direct       3.38s  correct None
+  direct total: 9.3 s, model calls 8, tokens 29358 in + 1010 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-exact    exact repeat        upstream     0.48s  correct True
+  gateway-exact    exact repeat        cache        0.00s  correct True
+  gateway-exact    paraphrase          upstream     0.14s  correct True
+  gateway-exact    different question  upstream     0.11s  correct True
+  gateway-exact    changed document    upstream     0.44s  correct True
+  gateway-exact    output requirement  upstream     0.99s  correct None
+  gateway-exact    long output         upstream     3.40s  correct None
+  gateway-exact    long output repeat  cache        0.00s  correct None
+  gateway-exact total: 5.6 s, model calls 6, tokens 22016 in + 563 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-semantic exact repeat        upstream     1.33s  correct True
+  gateway-semantic exact repeat        cache        0.00s  correct True
+  gateway-semantic paraphrase          similar      8.70s  correct True
+  gateway-semantic different question  upstream     3.45s  correct True
+  gateway-semantic changed document    upstream     0.53s  correct True
+  gateway-semantic output requirement  upstream     1.02s  correct None
+  gateway-semantic long output         upstream     3.53s  correct None
+  gateway-semantic long output repeat  cache        0.00s  correct None
+  gateway-semantic total: 18.6 s, model calls 5, tokens 18345 in + 549 out, judge calls 1 (135 tokens), correct 5/5
+
+=== transcript about 8000 tokens
+  direct           exact repeat        direct       1.46s  correct True
+  direct           exact repeat        direct       0.14s  correct True
+  direct           paraphrase          direct       0.16s  correct True
+  direct           different question  direct       0.10s  correct False
+  direct           changed document    direct       0.90s  correct True
+  direct           output requirement  direct       1.48s  correct None
+  direct           long output         direct       4.26s  correct None
+  direct           long output repeat  direct       4.03s  correct None
+  direct total: 12.5 s, model calls 8, tokens 57686 in + 1069 out, judge calls 0 (0 tokens), correct 4/5
+  gateway-exact    exact repeat        upstream     0.57s  correct True
+  gateway-exact    exact repeat        cache        0.00s  correct True
+  gateway-exact    paraphrase          upstream     0.16s  correct True
+  gateway-exact    different question  upstream     0.10s  correct False
+  gateway-exact    changed document    upstream     0.91s  correct True
+  gateway-exact    output requirement  upstream     1.49s  correct None
+  gateway-exact    long output         upstream     4.27s  correct None
+  gateway-exact    long output repeat  cache        0.00s  correct None
+  gateway-exact total: 7.5 s, model calls 6, tokens 43262 in + 605 out, judge calls 0 (0 tokens), correct 4/5
+  gateway-semantic exact repeat        upstream     2.08s  correct True
+  gateway-semantic exact repeat        cache        0.00s  correct True
+  gateway-semantic paraphrase          similar      8.69s  correct True
+  gateway-semantic different question  upstream     4.17s  correct False
+  gateway-semantic changed document    upstream     0.97s  correct True
+  gateway-semantic output requirement  upstream     1.69s  correct None
+  gateway-semantic long output         upstream     4.10s  correct None
+  gateway-semantic long output repeat  cache        0.00s  correct None
+  gateway-semantic total: 21.7 s, model calls 5, tokens 36050 in + 578 out, judge calls 1 (135 tokens), correct 4/5
+
+=== transcript about 14000 tokens
+  direct           exact repeat        direct       3.25s  correct True
+  direct           exact repeat        direct       0.53s  correct True
+  direct           paraphrase          direct       0.19s  correct True
+  direct           different question  direct       0.12s  correct False
+  direct           changed document    direct       1.70s  correct False
+  direct           output requirement  direct       2.22s  correct None
+  direct           long output         direct       4.67s  correct None
+  direct           long output repeat  direct       4.67s  correct None
+  direct total: 17.3 s, model calls 8, tokens 100358 in + 1071 out, judge calls 0 (0 tokens), correct 3/5
+  gateway-exact    exact repeat        upstream     0.62s  correct False
+  gateway-exact    exact repeat        cache        0.00s  correct False
+  gateway-exact    paraphrase          upstream     0.20s  correct True
+  gateway-exact    different question  upstream     0.12s  correct False
+  gateway-exact    changed document    upstream     1.70s  correct False
+  gateway-exact    output requirement  upstream     2.22s  correct None
+  gateway-exact    long output         upstream     4.68s  correct None
+  gateway-exact    long output repeat  cache        0.00s  correct None
+  gateway-exact total: 9.5 s, model calls 6, tokens 75266 in + 535 out, judge calls 0 (0 tokens), correct 1/5
+  gateway-semantic exact repeat        upstream     3.49s  correct False
+  gateway-semantic exact repeat        cache        0.00s  correct False
+  gateway-semantic paraphrase          similar      8.74s  correct False
+  gateway-semantic different question  upstream     5.53s  correct False
+  gateway-semantic changed document    upstream     1.75s  correct False
+  gateway-semantic output requirement  upstream     2.20s  correct None
+  gateway-semantic long output         upstream     4.76s  correct None
+  gateway-semantic long output repeat  cache        0.00s  correct None
+  gateway-semantic total: 26.5 s, model calls 5, tokens 62720 in + 530 out, judge calls 1 (135 tokens), correct 0/5
+
+
+=== ollama ps, taken three times during the 8k and 14k semantic runs ===
+NAME                       ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL
+llama3.2-3b-16k:latest     ae07765f4528    4.1 GB    100% GPU     16384      llamacpp    4 minutes from now
+nomic-embed-text:latest    0a109f422b47    335 MB    100% GPU     2048       llamacpp    4 minutes from now
+
+NAME                      ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL
+llama3.2-3b-16k:latest    ae07765f4528    4.1 GB    100% GPU     16384      llamacpp    4 minutes from now
+
+NAME                       ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL
+llama3.2-3b-16k:latest     ae07765f4528    4.1 GB    100% GPU     16384      llamacpp    4 minutes from now
+nomic-embed-text:latest    0a109f422b47    335 MB    100% GPU     2048       llamacpp    4 minutes from now
+
+
+=== checked answers at 8k and 14k, read from the results file (first 110 characters) ===
+size  mode         scenario           correct prompt_tokens | answer
+8000 direct exact repeat True 7208 | The deadline for the database migration was March 14.
+8000 direct exact repeat True 7208 | The deadline for the database migration was March 14.
+8000 direct paraphrase True 7212 | The team has to finish migrating the database by March 14.
+8000 direct different question False 7205 | Marco owns the database migration.
+8000 direct changed document True 7208 | The deadline for the database migration was agreed to be April 4.
+8000 gateway-exac exact repeat True 7208 | The deadline for the database migration was March 14.
+8000 gateway-exac exact repeat True 7208 | The deadline for the database migration was March 14.
+8000 gateway-exac paraphrase True 7212 | The team has to finish migrating the database by March 14.
+8000 gateway-exac different question False 7205 | Marco owns the database migration.
+8000 gateway-exac changed document True 7208 | The deadline for the database migration was agreed to be April 4.
+8000 gateway-sema exact repeat True 7208 | The deadline for the database migration was March 14.
+8000 gateway-sema exact repeat True 7208 | The deadline for the database migration was March 14.
+8000 gateway-sema paraphrase True 7208 | The deadline for the database migration was March 14.
+8000 gateway-sema different question False 7205 | Marco owns the database migration.
+8000 gateway-sema changed document True 7208 | The deadline for the database migration was agreed to be April 4.
+14000 direct exact repeat True 12542 | The meeting transcript does not mention a specific deadline for the database migration. It only mentions that
+14000 direct exact repeat True 12542 | The meeting transcript does not mention a specific deadline for the database migration. It only mentions that
+14000 direct paraphrase True 12546 | The team has to finish migrating the database by March 14.
+14000 direct different question False 12539 | Marco owns the database migration.
+14000 direct changed document False 12542 | It does not say.
+14000 gateway-exac exact repeat False 12542 | It does not say.
+14000 gateway-exac exact repeat False 12542 | It does not say.
+14000 gateway-exac paraphrase True 12546 | The team has to finish migrating the database by March 14.
+14000 gateway-exac different question False 12539 | Marco owns the database migration.
+14000 gateway-exac changed document False 12542 | It does not say.
+14000 gateway-sema exact repeat False 12542 | The meeting transcript does not mention a specific deadline for the database migration.
+14000 gateway-sema exact repeat False 12542 | The meeting transcript does not mention a specific deadline for the database migration.
+14000 gateway-sema paraphrase False 12542 | The meeting transcript does not mention a specific deadline for the database migration.
+14000 gateway-sema different question False 12539 | Marco owns the database migration.
+14000 gateway-sema changed document False 12542 | It does not say.

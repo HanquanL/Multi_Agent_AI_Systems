@@ -74,7 +74,10 @@ class OpenAICompatibleProvider(InferenceProvider):
         except (KeyError, TypeError) as exc:
             raise SourceError(f"unexpected model list from {self.name}") from exc
         if entry is None:
-            raise SourceError(f"{self.name} does not serve model {self.model}")
+            served = ", ".join(sorted(m["id"] for m in body["data"]))
+            raise SourceError(
+                f"{self.name} does not serve model {self.model}; it serves: {served}"
+            )
         return f"{self.model}@{entry.get('created', 'unknown')}"
 
     async def generate(self, request: GenerationRequest) -> Completion:

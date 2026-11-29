@@ -1,0 +1,150 @@
+Long meeting transcript benchmark, second version, 2026-11-29 (F34)
+
+Changes from the first version (F33), made before these runs:
+- Each mode's transcript starts with its own first line ("Meeting transcript (run: <mode>)"),
+  so the backend's cached prompt prefix from one mode cannot speed up the next; within a mode
+  the document is unchanged, so the gateway's reuse is unaffected. The short call before each
+  mode now only loads the answer model.
+- Decisions carry no speaker: "[Decision recorded] The database migration is owned by Priya
+  Shah." (the first version's "Marco: Decision: ..." led the model to answer "Marco").
+- An answer containing "does not say", "doesn't say", "does not mention", "doesn't mention" or
+  "not mentioned" counts as wrong, even if it also names the fact.
+- --modes selects modes; result files carry the modes in their names.
+
+Run 1: llama3.2-3b-16k:latest (16,384-token context), direct against gateway-exact.
+Gateway:
+  Remove-Item meeting.db* -ErrorAction SilentlyContinue;
+  uv run python -m multi_agent_ai_systems --http 8000 --llm-model llama3.2-3b-16k:latest
+      --llm-db meeting.db
+Benchmark:
+  uv run python bench/meeting_eval.py --model llama3.2-3b-16k:latest --modes direct gateway-exact
+Results: bench/results/meeting-llama3.2-3b-16k_latest-direct+gateway-exact-2026-11-29.jsonl
+
+=== transcript about 1000 tokens
+  direct           exact repeat        direct       0.27s  correct True
+  direct           exact repeat        direct       0.10s  correct True
+  direct           paraphrase          direct       0.13s  correct True
+  direct           different question  direct       0.09s  correct True
+  direct           changed document    direct       0.18s  correct True
+  direct           output requirement  direct       0.62s  correct None
+  direct           long output         direct       3.62s  correct None
+  direct           long output repeat  direct       3.79s  correct None
+  direct total: 8.8 s, model calls 8, tokens 8142 in + 1205 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-exact    exact repeat        upstream     0.56s  correct True
+  gateway-exact    exact repeat        cache        0.00s  correct True
+  gateway-exact    paraphrase          upstream     0.13s  correct True
+  gateway-exact    different question  upstream     0.09s  correct True
+  gateway-exact    changed document    upstream     0.19s  correct True
+  gateway-exact    output requirement  upstream     0.62s  correct None
+  gateway-exact    long output         upstream     3.62s  correct None
+  gateway-exact    long output repeat  cache        0.00s  correct None
+  gateway-exact total: 5.2 s, model calls 6, tokens 6116 in + 643 out, judge calls 0 (0 tokens), correct 5/5
+
+=== transcript about 4000 tokens
+  direct           exact repeat        direct       0.73s  correct True
+  direct           exact repeat        direct       0.12s  correct True
+  direct           paraphrase          direct       0.15s  correct True
+  direct           different question  direct       0.10s  correct True
+  direct           changed document    direct       0.45s  correct True
+  direct           output requirement  direct       0.99s  correct None
+  direct           long output         direct       4.08s  correct None
+  direct           long output repeat  direct       4.28s  correct None
+  direct total: 10.9 s, model calls 8, tokens 29390 in + 1204 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-exact    exact repeat        upstream     1.00s  correct True
+  gateway-exact    exact repeat        cache        0.00s  correct True
+  gateway-exact    paraphrase          upstream     0.14s  correct True
+  gateway-exact    different question  upstream     0.10s  correct True
+  gateway-exact    changed document    upstream     0.45s  correct True
+  gateway-exact    output requirement  upstream     0.99s  correct None
+  gateway-exact    long output         upstream     4.11s  correct None
+  gateway-exact    long output repeat  cache        0.00s  correct None
+  gateway-exact total: 6.8 s, model calls 6, tokens 22052 in + 648 out, judge calls 0 (0 tokens), correct 5/5
+
+=== transcript about 8000 tokens
+  direct           exact repeat        direct       1.50s  correct True
+  direct           exact repeat        direct       0.14s  correct True
+  direct           paraphrase          direct       0.16s  correct True
+  direct           different question  direct       0.12s  correct True
+  direct           changed document    direct       0.89s  correct True
+  direct           output requirement  direct       1.52s  correct None
+  direct           long output         direct       5.44s  correct None
+  direct           long output repeat  direct       4.13s  correct None
+  direct total: 13.9 s, model calls 8, tokens 57718 in + 1208 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-exact    exact repeat        upstream     1.77s  correct True
+  gateway-exact    exact repeat        cache        0.00s  correct True
+  gateway-exact    paraphrase          upstream     0.18s  correct True
+  gateway-exact    different question  upstream     0.12s  correct True
+  gateway-exact    changed document    upstream     0.90s  correct True
+  gateway-exact    output requirement  upstream     1.54s  correct None
+  gateway-exact    long output         upstream     4.45s  correct None
+  gateway-exact    long output repeat  cache        0.00s  correct None
+  gateway-exact total: 9.0 s, model calls 6, tokens 43298 in + 624 out, judge calls 0 (0 tokens), correct 5/5
+
+=== transcript about 14000 tokens
+  direct           exact repeat        direct       2.97s  correct True
+  direct           exact repeat        direct       0.16s  correct True
+  direct           paraphrase          direct       0.19s  correct True
+  direct           different question  direct       0.14s  correct True
+  direct           changed document    direct       1.81s  correct True
+  direct           output requirement  direct       2.69s  correct None
+  direct           long output         direct       4.91s  correct None
+  direct           long output repeat  direct       5.65s  correct None
+  direct total: 18.5 s, model calls 8, tokens 100390 in + 1164 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-exact    exact repeat        upstream     3.18s  correct True
+  gateway-exact    exact repeat        cache        0.00s  correct True
+  gateway-exact    paraphrase          upstream     0.20s  correct True
+  gateway-exact    different question  upstream     0.14s  correct True
+  gateway-exact    changed document    upstream     1.77s  correct True
+  gateway-exact    output requirement  upstream     2.66s  correct None
+  gateway-exact    long output         upstream     5.08s  correct None
+  gateway-exact    long output repeat  cache        0.00s  correct None
+  gateway-exact total: 13.0 s, model calls 6, tokens 75302 in + 628 out, judge calls 0 (0 tokens), correct 5/5
+
+
+Runs 2 and 3: llama3.2:3b (default 4,096-token context), all three modes, transcript about 1000
+tokens. Gateway started with --llm-model llama3.2:3b --llm-db meeting.db --semantic
+semantic-team=active --min-similarity 0.8 on a fresh database. Run 3 was made after
+`ollama stop llama3.2-3b-16k:latest`, to rule out the 16k model holding GPU memory; its
+numbers match run 2 within 0.2 s, so only run 3 is listed.
+Results: bench/results/meeting-llama3.2_3b-direct+gateway-exact+gateway-semantic-2026-11-29.jsonl
+
+=== transcript about 1000 tokens (run 3)
+  direct           exact repeat        direct       0.27s  correct True
+  direct           exact repeat        direct       0.10s  correct True
+  direct           paraphrase          direct       0.13s  correct True
+  direct           different question  direct       0.09s  correct True
+  direct           changed document    direct       0.18s  correct True
+  direct           output requirement  direct       0.62s  correct None
+  direct           long output         direct       3.55s  correct None
+  direct           long output repeat  direct       3.74s  correct None
+  direct total: 8.7 s, model calls 8, tokens 8142 in + 1172 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-exact    exact repeat        upstream     0.56s  correct True
+  gateway-exact    exact repeat        cache        0.00s  correct True
+  gateway-exact    paraphrase          upstream     0.13s  correct True
+  gateway-exact    different question  upstream     0.09s  correct True
+  gateway-exact    changed document    upstream     0.19s  correct True
+  gateway-exact    output requirement  upstream     0.63s  correct None
+  gateway-exact    long output         upstream     3.65s  correct None
+  gateway-exact    long output repeat  cache        0.00s  correct None
+  gateway-exact total: 5.3 s, model calls 6, tokens 6116 in + 643 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-semantic exact repeat        upstream     0.91s  correct True
+  gateway-semantic exact repeat        cache        0.00s  correct True
+  gateway-semantic paraphrase          similar      8.73s  correct True
+  gateway-semantic different question  upstream     2.99s  correct True
+  gateway-semantic changed document    upstream     0.27s  correct True
+  gateway-semantic output requirement  upstream     0.63s  correct None
+  gateway-semantic long output         upstream     3.35s  correct None
+  gateway-semantic long output repeat  cache        0.00s  correct None
+  gateway-semantic total: 16.9 s, model calls 5, tokens 5095 in + 581 out, judge calls 1 (135 tokens), correct 5/5
+
+
+=== GPU state right after run 3 (ollama ps, nvidia-smi, environment) ===
+NAME                       ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL
+llama3.2:3b                a80c4f17acd5    2.6 GB    100% GPU     4096       llamacpp    4 minutes from now
+nomic-embed-text:latest    0a109f422b47    335 MB    100% GPU     2048       llamacpp    4 minutes from now
+
+name, memory.total [MiB], memory.used [MiB]
+NVIDIA GeForce RTX 3060 Ti, 8192 MiB, 5267 MiB
+
+OLLAMA_KEEP_ALIVE, OLLAMA_MAX_LOADED_MODELS, OLLAMA_NUM_PARALLEL: not set (user environment)
+ollama version is 0.40.19

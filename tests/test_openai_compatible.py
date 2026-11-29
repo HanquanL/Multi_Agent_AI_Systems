@@ -151,7 +151,7 @@ async def test_model_update_changes_the_version_after_the_ttl():
 
 async def test_model_not_served_is_an_error():
     async with make(replies({"data": [{"id": "other", "created": 1}]})) as provider:
-        with pytest.raises(SourceError, match="does not serve"):
+        with pytest.raises(SourceError, match="it serves: other"):
             await provider.model_version()
 
 
