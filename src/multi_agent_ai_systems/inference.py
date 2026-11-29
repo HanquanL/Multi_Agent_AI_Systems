@@ -50,6 +50,7 @@ from multi_agent_ai_systems.semantic import (
 )
 from multi_agent_ai_systems.store import SQLiteRecordStore
 from multi_agent_ai_systems.validity import Validity, ValidityPolicy
+from multi_agent_ai_systems.scheduling import PrefixScheduler, prefix_key
 
 
 @dataclass(frozen=True)
@@ -169,6 +170,7 @@ class InferenceGateway:
         context_source: ContextSource | None = None,
         price: ModelPrice | None = None,
         semantic: SemanticReuse | None = None,
+        scheduler: PrefixScheduler | None = None,
     ):
         if max_attempts < 1:
             raise ValueError("max_attempts must be at least 1")
@@ -198,6 +200,7 @@ class InferenceGateway:
         self.context_source = context_source
         self.price = price  # published prices; None for a local model with no provider bill
         self.semantic = semantic  # None: exact-match reuse only
+        self.scheduler = scheduler  # None: requests go to the backend as soon as admitted
 
     async def generate(
         self,
@@ -529,7 +532,12 @@ class InferenceGateway:
             self.attempts += 1
             start = self._clock.now()
             try:
-                completion = await self.provider.generate(request)
+                if self.scheduler is None:
+                    completion = await self.provider.generate(request)
+                else:
+                    key = prefix_key(self.provider.model, request)
+                    async with self.scheduler.slot(key):
+                        completion = await self.provider.generate(request)
             except SourceError as exc:
                 if attempt >= self.max_attempts:
                     raise

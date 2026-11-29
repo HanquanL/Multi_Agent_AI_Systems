@@ -35,6 +35,7 @@ from multi_agent_ai_systems.semantic import (
 from multi_agent_ai_systems.server import build_server
 from multi_agent_ai_systems.store import SQLiteRecordStore
 from multi_agent_ai_systems.validity import TTLPolicy
+from multi_agent_ai_systems.scheduling import PrefixScheduler
 
 EDGAR_INSTRUCTIONS = """Shared gateway to SEC EDGAR. Call get_record with one of these keys:
   submissions/<CIK>                              a company's filing list
@@ -106,6 +107,11 @@ def build_inference(args: argparse.Namespace, facts: FactService | None) -> Infe
         context_source=FactContext(facts) if facts is not None else None,
         price=ModelPrice(*args.llm_price) if args.llm_price else None,
         semantic=build_semantic(args),
+                scheduler=(
+            PrefixScheduler(args.llm_max_in_flight, affinity=args.prefix_affinity)
+            if args.llm_max_in_flight
+            else None
+        ),
     )
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -184,6 +190,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--semantic-show-log",
         action="store_true",
         help="show recent questions and decisions in gateway_stats (any client can read them)",
+    )
+    parser.add_argument(
+        "--llm-max-in-flight",
+        type=int,
+        metavar="N",
+        help="send at most N requests to the model at once; the rest wait in the gateway",
+    )
+    parser.add_argument(
+        "--prefix-affinity",
+        action="store_true",
+        help="with --llm-max-in-flight, send waiting requests that share a prompt prefix together",
     )
     return parser.parse_args(argv)
 

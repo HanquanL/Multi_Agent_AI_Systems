@@ -286,6 +286,7 @@ def inference_payload(inference: InferenceGateway) -> dict[str, Any]:
         "workloads": workloads,
         "semantic": semantic_payload(inference),
         "truncated_inputs": inference.stats.truncated_inputs,
+        "scheduler": scheduler_payload(inference),
     }
 
 def semantic_payload(inference: InferenceGateway) -> dict[str, Any] | None:
@@ -303,4 +304,16 @@ def semantic_payload(inference: InferenceGateway) -> dict[str, Any] | None:
         "decisions": dict(inference.stats.semantic),
         "judge_cost": dict(judge_cost),
         "recent": list(semantic.log)[-20:],  # text only with --semantic-show-log
+    }
+
+def scheduler_payload(inference: InferenceGateway) -> dict[str, Any] | None:
+    scheduler = inference.scheduler
+    if scheduler is None:
+        return None
+    return {
+        "max_in_flight": scheduler.max_in_flight,
+        "affinity": scheduler.affinity,
+        "in_flight": scheduler.in_flight,
+        "waiting": scheduler.waiting,
+        **asdict(scheduler.stats),
     }
