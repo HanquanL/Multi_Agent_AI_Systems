@@ -44,3 +44,20 @@ deadline similar 0.73 | The database migration must be finished by March 14.
 deadline similar 0.71 | The database migration must be finished by March 14.
 owner similar 0.79 | Priya Shah owns the database migration.
 budget similar 0.76 | It does not say.
+
+
+=== Rerun after the change: semantic lookup after merging (addendum to F37) ===
+Change: in InferenceGateway.generate, identical requests are merged first; the semantic lookup
+runs inside the merged task, so requests arriving together with the same wording share it.
+Offline suite: 336 passed. Same gateway flags and command as above, fresh database.
+
+=== transcript about 1000 tokens
+  direct           first wave  8 requests in 13.87 s (slowest 13.86 s), model calls 8, tokens 8156 in + 1992 out, judge calls 0, correct 3/4  {'direct': 8}
+  direct           same again  8 requests in 13.75 s (slowest 13.74 s), model calls 8, tokens 8156 in + 1986 out, judge calls 0, correct 3/4  {'direct': 8}
+  direct           reworded    7 requests in  6.85 s (slowest  6.84 s), model calls 7, tokens 7132 in + 984 out, judge calls 0, correct 3/4  {'direct': 7}
+  gateway-exact    first wave  8 requests in  7.60 s (slowest  7.60 s), model calls 5, tokens 5105 in + 1011 out, judge calls 0, correct 3/4  {'upstream': 5, 'merged': 3}
+  gateway-exact    same again  8 requests in  0.01 s (slowest  0.01 s), model calls 0, tokens 0 in + 0 out, judge calls 0, correct 3/4  {'cache': 8}
+  gateway-exact    reworded    7 requests in  2.47 s (slowest  2.47 s), model calls 4, tokens 4077 in + 350 out, judge calls 0, correct 3/4  {'upstream': 4, 'merged': 3}
+  gateway-semantic first wave  8 requests in  7.27 s (slowest  7.27 s), model calls 5, tokens 5105 in + 954 out, judge calls 0, correct 3/4  {'upstream': 5, 'merged': 3}
+  gateway-semantic same again  8 requests in  0.02 s (slowest  0.01 s), model calls 0, tokens 0 in + 0 out, judge calls 0, correct 3/4  {'cache': 8}
+  gateway-semantic reworded    7 requests in  0.75 s (slowest  0.74 s), model calls 0, tokens 0 in + 0 out, judge calls 4, correct 3/4  {'similar': 7}

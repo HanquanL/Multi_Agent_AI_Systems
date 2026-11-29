@@ -748,3 +748,12 @@ Limits: one run, one 1k transcript, one machine. Ollama's own concurrency (OLLAM
 not set) affects the direct waves and was not measured; all modes ran under the same setting.
 Reports were not checked for correctness.
 Raw output: [runs/2026-11-29-concurrency.txt](runs/2026-11-29-concurrency.txt)
+
+Addendum, same day: the semantic lookup now runs after identical requests are merged, inside the
+single task that a merged group shares, so requests arriving together with the same wording share
+one lookup and one judgement (a regression test covers three identical requests). Rerun with the
+same setup, the reworded wave made 4 judgements instead of 7, one per distinct wording, and took
+0.75 s instead of 0.79 s, still serving all seven requests with no model call; every other wave
+gave the same calls, sources and correctness as above. The time barely changed because a
+resident judge answers in about 0.05 s; the saving is in judge calls. A caller that joins a
+merged group now shares the first caller's lookup, including its max_age. Offline: 336 tests.
