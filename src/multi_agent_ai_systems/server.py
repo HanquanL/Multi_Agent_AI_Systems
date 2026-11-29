@@ -285,6 +285,7 @@ def inference_payload(inference: InferenceGateway) -> dict[str, Any]:
         "changed_probes": dict(inference.stats.changed_probes),
         "workloads": workloads,
         "semantic": semantic_payload(inference),
+        "truncated_inputs": inference.stats.truncated_inputs,
     }
 
 def semantic_payload(inference: InferenceGateway) -> dict[str, Any] | None:

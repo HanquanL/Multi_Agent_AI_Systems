@@ -7,18 +7,17 @@ from multi_agent_ai_systems.connectors.base import SourceError
 from multi_agent_ai_systems.inference import InferenceGateway
 from multi_agent_ai_systems.llm import GenerationRequest, Message
 from multi_agent_ai_systems.semantic import (
+    IndexEntry,
     Judgement,
     ReuseMode,
     RuleVerifier,
     SemanticReuse,
     Verdict,
     VerifierChain,
-    IndexEntry,
-    comparison_scope
+    comparison_scope,
 )
 from multi_agent_ai_systems.server import inference_payload
 from multi_agent_ai_systems.validity import TTLPolicy
-
 
 LARGEST = "What is the largest planet?"
 BIGGEST = "Which planet is the biggest?"
@@ -76,7 +75,8 @@ def ask(question, temperature=0.0):
 
 
 async def test_a_verified_paraphrase_reuses_the_answer_in_active_mode():
-    gateway, provider, _, _, _ = make()
+    gateway, provider, _, _, semantic = make()
+    semantic.show_log = True
     await gateway.generate(ask(LARGEST), workload="team-a")
     result = await gateway.generate(ask(BIGGEST), workload="team-a")
 
@@ -220,6 +220,7 @@ async def test_answers_that_could_not_be_stored_are_not_indexed():
 
 async def test_dead_index_entries_do_not_crowd_out_live_ones():
     gateway, _, _, _, semantic = make()
+    semantic.show_log = True
     await gateway.generate(ask(LARGEST), workload="team-a")
     scope = comparison_scope(
         ask(BIGGEST), scope="team-a", provider="fake-llm", model="fake-1", model_version="v1"
@@ -240,3 +241,11 @@ async def test_semantic_savings_are_counted_apart_as_estimates():
     assert counts.prompt_tokens_avoided == 0  # measured savings: none
     assert counts.semantic_prompt_tokens_avoided_est == len(BIGGEST) // 4 + 4
     assert counts.semantic_completion_tokens_avoided_est == 2  # "an answer"
+
+async def test_the_earlier_question_is_not_returned_unless_the_log_is_on():
+    gateway, _, _, _, _ = make()
+    await gateway.generate(ask(LARGEST), workload="team-a")
+    result = await gateway.generate(ask(BIGGEST), workload="team-a")
+    assert result.source == "similar"
+    assert result.similar_to is None
+    assert result.similarity > 0.9

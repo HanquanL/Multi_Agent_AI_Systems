@@ -504,3 +504,61 @@ end-to-end savings on real workloads. Any later change to the rules, floor or pr
 exploratory and needs another unseen set to be reported.
 Offline: 326 tests (commit 0bd07e5).
 Raw output: [runs/2026-11-29-judge-eval-test.txt](runs/2026-11-29-judge-eval-test.txt)
+
+Breakdown added after review (from the per-pair results): of the 14 reusable pairs not reused,
+9 fell below the 0.80 similarity floor and 5 more passed the floor but were rejected by the
+rules (3 of the pairs below the floor were also rejected by the rules; they are counted once,
+under similarity). Two error measures differ and both matter: 1 of 51 non-reusable pairs was
+accepted (2.0%), and 1 of the 16 approved reuses was wrong (6.25%); the second is the share of
+reused answers a caller would receive in error.
+
+## F31. A rule on explicit output terms removes the development set's false reuse without losing reuse
+*2026-11-29 · verified (development set; exploratory, the rule was added after seeing F30)*
+
+A reject-only rule now refuses reuse when the two questions name different explicit output
+terms: units, languages or formats, with spelling variants grouped ("ml", "milliliters",
+"millilitres"). On the development set it rejected d23 (answer in French against English, the
+only pair the 7B judge had accepted wrongly), d26 (Celsius against Fahrenheit) and d27
+(kilometers against miles). Reusable pairs that name the same unit or language in other words
+(s03, s08, s15, s16) still passed. At floor 0.80, false reuse went from 1/36 to 0/36 and
+coverage stayed 21/22.
+
+The rule targets what the judge handles badly: both judge errors so far, d23 (language) and t79
+(unit, F30), changed an output requirement the judge prompt names explicitly.
+
+Limits: the rule was written after the held-out test set exposed t79, and this run is on the
+development set, so it shows the rule does no harm here, not that it works on unseen questions;
+that needs a new unseen set. It matches a fixed word list and does not tell input formats from
+output formats: "read CSV files" against "parse comma-separated values" would be rejected
+(lost reuse, not a false reuse), and terms outside the list ("in metric units") are left to
+the judge. It is a rule on output terms, not a structured output contract.
+Offline: 334 tests, counted after F32's truncation check was added on top of commit bd18ed5.
+Raw output: [runs/2026-11-29-output-terms-dev.txt](runs/2026-11-29-output-terms-dev.txt)
+
+## F32. Past its context window, Ollama silently drops a whole long message and the model answers without it
+*2026-11-29 · verified (one model, two context settings, one run each)*
+
+`bench/context_probe.py` hid three code words at 10%, 50% and 90% of a generated meeting
+transcript and asked for all of them. With `llama3.2:3b` at its default 4096-token context
+window, 1,000- and 4,000-token transcripts were read in full (1,100 and 4,041 prompt tokens
+reported, all three codes found). At 8,000 and 16,000 tokens Ollama reported only 42 prompt
+tokens, about the system message and the final question: the whole transcript message was
+dropped. The model still answered, found no code, and the finish reason was "stop". Nothing in
+the response signals the loss.
+
+The same weights with a 16,384-token context window (`llama3.2-3b-16k`, built from a Modelfile
+with `num_ctx 16384`) read all four lengths: 7,961 and 15,820 prompt tokens reported at the two
+longest, all three codes found every time, 1.9 s and 4.3 s per call.
+
+For the gateway this is a correctness problem, not only a capacity limit: an answer produced
+without the document looks normal and would be cached and reused. The gateway now refuses such
+an answer when the backend reports less than half the estimated input on a request of at least
+512 estimated tokens: it returns an error, stores nothing and does not retry (an
+`InputTruncatedError`, counted as `truncated_inputs`).
+
+Limits: one model, one run per length, a synthetic transcript of repeated template lines, and a
+search task rather than reasoning over the content. Finding all three codes shows the input was
+read, not that the model reasons well over 16,000 tokens. The check catches whole messages
+dropped, as seen here; a partial cut near the limit, or a backend that reports no usage, would
+pass it. The 16k model needs more memory; whether it stayed fully on the GPU was not recorded.
+Raw output: [runs/2026-11-29-context-probe.txt](runs/2026-11-29-context-probe.txt)

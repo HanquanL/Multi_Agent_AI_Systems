@@ -1,0 +1,33 @@
+Context window probe, 2026-11-29 (F32)
+
+Purpose: before any long-document experiment, check how much of a long prompt the model actually
+reads. bench/context_probe.py generates a meeting transcript of a target length (about 4
+characters per token), hides three code words at 10%, 50% and 90% of it, and asks the model to
+list every code word. The transcript is one user message; the question is the last message,
+the structure planned for the meeting benchmark. Calls the model directly, not the gateway.
+"reported" is the prompt token count Ollama returned for the call.
+
+Models (Ollama 0.40.16):
+  llama3.2:3b       default context window 4096 (as shown by `ollama ps` on 2026-11-24)
+  llama3.2-3b-16k   the same weights with num_ctx 16384, created with
+                    ollama create llama3.2-3b-16k -f bench/Modelfile.llama3.2-16k
+                    (FROM llama3.2:3b / PARAMETER num_ctx 16384)
+
+Commands:
+  uv run python bench/context_probe.py --model llama3.2:3b
+  uv run python bench/context_probe.py --model llama3.2-3b-16k
+
+Output:
+model llama3.2:3b
+ target  reported  start  middle   end  seconds  finish
+   1000      1100   True    True  True     7.19  stop
+   4000      4041   True    True  True     1.04  stop
+   8000        42  False   False False     0.37  stop
+  16000        42  False   False False     0.21  stop
+
+model llama3.2-3b-16k
+ target  reported  start  middle   end  seconds  finish
+   1000      1100   True    True  True     3.75  stop
+   4000      4041   True    True  True     0.98  stop
+   8000      7961   True    True  True     1.87  stop
+  16000     15820   True    True  True     4.29  stop

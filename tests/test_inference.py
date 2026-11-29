@@ -1,13 +1,14 @@
 """The LLM path (inference.py): reuse, merging, privacy, limits and cost accounting."""
 
 import asyncio
+from dataclasses import replace as dc_replace
 
 import pytest
 from fakes import FakeClock, FakeProvider
 
 from multi_agent_ai_systems.cache import RecordCache
 from multi_agent_ai_systems.connectors.base import RateLimit, SourceError, ThrottledError
-from multi_agent_ai_systems.inference import InferenceGateway
+from multi_agent_ai_systems.inference import InferenceGateway, InputTruncatedError
 from multi_agent_ai_systems.llm import (
     GenerationRequest,
     Message,
@@ -19,6 +20,7 @@ from multi_agent_ai_systems.validity import TTLPolicy
 
 DAY = 86_400.0
 HELLO = (Message("user", "hello"),)
+LONG = "word " * 2000  # about 10,000 characters, an estimated 2,504 input tokens
 
 
 def req(**changes):
@@ -214,3 +216,36 @@ async def test_cache_hit_reserves_no_tokens():
     await gateway.generate(req())
     assert clock.now() == 0
     assert gateway.token_limiter.stats["default"].admitted == 1
+
+class DroppingProvider(FakeProvider):
+    """Reports a tiny input, as Ollama does when a long message exceeds its context window."""
+
+    async def generate(self, request):
+        return dc_replace(await super().generate(request), prompt_tokens=42)
+
+
+def gateway_for(provider):
+    return InferenceGateway(
+        provider, cache=RecordCache(1_000_000), policy=TTLPolicy(3600), clock=FakeClock()
+    )
+
+
+async def test_a_visibly_truncated_input_is_an_error_and_is_not_stored():
+    provider = DroppingProvider()
+    llm = gateway_for(provider)
+    request = GenerationRequest((Message("user", LONG),), max_tokens=50)
+
+    for _ in range(2):
+        with pytest.raises(InputTruncatedError):
+            await llm.generate(request)
+
+    assert provider.calls == 2  # nothing was cached, so the second request called again
+    assert llm.stats.truncated_inputs == 2
+
+
+async def test_a_long_input_the_model_did_read_passes():
+    llm = gateway_for(FakeProvider())  # the fake reports one token per word: 2,000
+    request = GenerationRequest((Message("user", LONG),), max_tokens=50)
+    result = await llm.generate(request)
+    assert result.source == "upstream"
+    assert llm.stats.truncated_inputs == 0

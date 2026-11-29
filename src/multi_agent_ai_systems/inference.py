@@ -33,8 +33,8 @@ from multi_agent_ai_systems.llm import (
     InferenceProvider,
     Message,
     ModelPrice,
-    estimate_tokens,
     estimate_prompt_tokens,
+    estimate_tokens,
     request_key,
 )
 from multi_agent_ai_systems.merging import RequestMerger
@@ -69,6 +69,15 @@ class Generation:
 
 class ContextError(Exception):
     """A context specification is invalid or could not be resolved. No LLM call was made."""
+
+class InputTruncatedError(SourceError):
+    """The backend reported far fewer input tokens than the request holds, so it probably
+    dropped part of the prompt; Ollama does this silently past its context window. The answer
+    was produced without the dropped input, so it is neither returned nor stored."""
+
+
+TRUNCATION_MIN_TOKENS = 512  # shorter requests are not checked; the estimate is too rough
+TRUNCATION_RATIO = 0.5  # reported input below half the estimate counts as truncated
 
 
 @dataclass(frozen=True)
@@ -123,6 +132,7 @@ class InferenceStats:
     by_workload: dict[str, InferenceCounts] = field(default_factory=dict)  # per quota bucket
     changed_probes: Counter[str] = field(default_factory=Counter)  # by probe name
     semantic: Counter[str] = field(default_factory=Counter)  # semantic reuse decisions
+    truncated_inputs: int = 0  # calls whose input the backend visibly cut short
 
     def workload(self, bucket: str) -> InferenceCounts:
         return self.by_workload.setdefault(bucket, InferenceCounts())
@@ -251,7 +261,7 @@ class InferenceGateway:
             generation = self._generation(record.data, version, "similar", age)
             return replace(
                 generation,
-                similar_to=decision.candidate.question,
+                similar_to=decision.candidate.question if self.semantic.show_log else None,
                 similarity=round(decision.candidate.similarity, 4),
             )
 
@@ -518,7 +528,20 @@ class InferenceGateway:
                     raise
                 await self._clock.sleep(self._retry_delay(exc))
                 continue
+            self._check_input(request, completion)
             return completion, self._clock.now() - start
+
+    def _check_input(self, request: GenerationRequest, completion: Completion) -> None:
+        expected = estimate_prompt_tokens(request)
+        if (
+            expected >= TRUNCATION_MIN_TOKENS
+            and completion.prompt_tokens < expected * TRUNCATION_RATIO
+        ):
+            self.stats.truncated_inputs += 1
+            raise InputTruncatedError(
+                f"the model reported {completion.prompt_tokens} input tokens for a request of "
+                f"about {expected}; its context window probably dropped part of the prompt"
+            )
 
     def _retry_delay(self, exc: SourceError) -> float:
         if isinstance(exc, ThrottledError) and exc.retry_after is not None:

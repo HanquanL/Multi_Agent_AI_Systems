@@ -1,0 +1,32 @@
+Output-term rule on the development set, 2026-11-29 (F31)
+
+Purpose: check the new reject-only rule "output requirements differ" (explicit units, languages
+and formats, with spelling variants grouped) on the development set. Exploratory: the rule was
+added after the held-out test set showed a false reuse on a unit change (t79, F30), so this
+run cannot be reported as an independent result.
+
+Code: commit bd18ed5. Data: bench/pairs.jsonl v0.2 (development set, 22 reusable, 36 not).
+Command: uv run python bench/judge_eval.py --judge-model qwen2.5:7b
+Per-pair results: bench/results/pairs-qwen2.5_7b-2026-11-29.jsonl
+
+Output (per-pair lines identical to F29 run C except d23, d26 and d27, now rejected by the
+rules; the full per-pair listing is in the results file):
+d23  no    sim 0.932  rules different judge same      -> different
+d26  no    sim 0.932  rules different judge different -> different
+d27  no    sim 0.917  rules different judge different -> different
+
+judge alone:
+  reusable     n=22  judged: same 22  different 0  unsure 0
+  not reusable n=36  judged: same 1  different 32  unsure 3
+
+rules, then judge:
+  reusable     n=22  judged: same 22  different 0  unsure 0
+  not reusable n=36  judged: same 0  different 35  unsure 1
+
+reuse = similarity >= floor, and rules-then-judge says same
+  floor 0.80: coverage 21/22, false reuse 0/36, precision 1.00, non-reusable pairs reaching the verifiers 27/36, judge calls on the gateway path 37/58
+  floor 0.85: coverage 19/22, false reuse 0/36, precision 1.00, non-reusable pairs reaching the verifiers 23/36, judge calls on the gateway path 33/58
+  floor 0.90: coverage 18/22, false reuse 0/36, precision 1.00, non-reusable pairs reaching the verifiers 16/36, judge calls on the gateway path 27/58
+  floor 0.95: coverage 10/22, false reuse 0/36, precision 1.00, non-reusable pairs reaching the verifiers 4/36, judge calls on the gateway path 12/58
+
+judge: 58 calls, 130 prompt tokens per call, median 0.06 s, slowest 2.27 s
