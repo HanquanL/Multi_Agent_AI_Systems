@@ -644,3 +644,40 @@ temperature 0 and a 3B model. Times include the backend's own prompt cache withi
 real use would. The semantic result shows the cost of swapping, not the cost of judging with
 the judge resident. Ollama had updated itself to 0.40.19 by this run (0.40.16 in F32-F33).
 Raw output: [runs/2026-11-29-meeting-benchmark-v2.txt](runs/2026-11-29-meeting-benchmark-v2.txt)
+
+## F35. A smaller judge removes the model swapping but is less safe, and reuse of a short answer still costs more time than it saves
+*2026-11-29 · verified (one run each; the test-set run is exploratory)*
+
+The 7B judge does not stay loaded beside the answer model on this 8 GB GPU (F34): a direct check
+showed one call to it unloading both other models. `qwen2.5:3b` (2.2 GB) as judge fits; during
+the semantic run `ollama ps` showed all three models loaded, fully on the GPU.
+
+Safety. On the development set the 3B judge alone accepted 3 of 36 non-reusable pairs, all of
+them rejected first by the rules (negation, modal verbs, output language), so the chain made no
+false reuse (0/36, coverage 21/22). On the held-out test set (exploratory: already used for F30,
+judge changed after seeing results, same frozen judge prompt) the 3B judge alone accepted 4 of
+51 non-reusable pairs against the 7B judge's 1. The rules caught one (t79, units); the others
+are kinds no rule covers: a reversed comparison (t45, similarity 0.993), SQL semantics
+(`COUNT(*)` against `COUNT(column)`, t54) and a changed condition (t09, below the floor). At
+floor 0.80 the chain reused 2 of 51 wrongly, precision 0.88, against 1 of 51 and 0.94 for the
+7B judge in F30 (the output-term rule was not yet in F30's run). The development set made the
+3B judge look as safe as the 7B one because its errors there were of the kinds the rules had
+been written for.
+
+Cost. In the meeting benchmark at 1k tokens with all models resident, the reused paraphrase
+took 0.33 s, against 8.7 s with the swapping 7B judge (F34), and the next request 0.11 s. The
+semantic run made 5 model calls against 6 with exact-match reuse and 8 direct, and read 5,095
+input tokens against 6,116 and 8,142; net of the judge's 135 prompt tokens it saved about 886
+input tokens over exact-match reuse. It took 5.5 s in all against 5.2 s for exact-match reuse
+(8.6 s direct): the answer it avoided, a short reply over a prompt the backend had cached, took
+0.13-0.14 s to generate, less than the 0.33 s spent embedding and judging. Semantic reuse saved
+tokens and lost time on this short answer.
+
+Taken together, on this machine no judge was both safe enough and cheap enough: the 7B judge
+was the safest and cost a model swap per judgement; the 3B judges fit but erred more
+(qwen2.5:3b 4/51 on the test set, llama3.2:3b 25/36 on the development set, F29).
+
+Limits: one run each, one machine, one 1k transcript and one paraphrase for the cost; the
+test-set comparison is exploratory and between two single runs. Whether reuse pays when the
+reused answer is expensive (a long report) is not measured yet.
+Raw output: [runs/2026-11-29-small-judge.txt](runs/2026-11-29-small-judge.txt)

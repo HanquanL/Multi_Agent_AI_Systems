@@ -74,6 +74,10 @@ def transcript(target_tokens: int, version: int, run: str) -> str:
 
 ASK_DEADLINE = "What deadline was agreed for the database migration?"
 REPORT = "Write a detailed report of this meeting: decisions, owners, dates and open items."
+REPORT_REWORDED = (
+    "Give me a thorough write-up of this meeting that covers the decisions, the owners, "
+    "the dates and anything still open."
+)
 
 
 @dataclass(frozen=True)
@@ -109,9 +113,10 @@ STEPS = [
     ),
     Step("long output", "agent-g", 1, REPORT, 1200),
     Step("long output repeat", "agent-h", 1, REPORT, 1200),
+    Step("long output paraphrase", "agent-i", 1, REPORT_REWORDED, 1200),
 ]
 MODES = {"direct": None, "gateway-exact": "exact-team", "gateway-semantic": "semantic-team"}
-JUDGE_MODEL = "qwen2.5:7b"
+JUDGE_MODEL = "qwen2.5:3b"
 EMBED_MODEL = "nomic-embed-text:latest"
 
 

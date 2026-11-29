@@ -1,0 +1,106 @@
+A smaller judge that fits on the GPU: qwen2.5:3b, 2026-11-29 (F35)
+
+Why: on the 8 GB RTX 3060 Ti, about 1.6 GB is held outside Ollama, so the 7B judge (4.8 GB)
+cannot stay loaded beside the answer model (2.6 GB) and the embedding model (0.3 GB) (F34).
+A direct check before these runs: with llama3.2:3b and nomic-embed-text loaded and 4,510 MiB
+in use, one call to qwen2.5:7b took 5.7 s (3.4 s loading) and left only qwen2.5:7b loaded,
+6,123 MiB in use.
+
+Code: commit 5f97512 plus the uncommitted meeting benchmark and output-term rule as in F31.
+Ollama 0.40.19. qwen2.5:3b pulled for this run (ID 357c53fb659c, 2.2 GB loaded).
+
+=== Run 1: development set, judge qwen2.5:3b ===
+Command: uv run python bench/judge_eval.py --judge-model qwen2.5:3b
+Results: bench/results/pairs-qwen2.5_3b-2026-11-29.jsonl
+(per-pair lines omitted; every reusable pair: rules unsure, judge same)
+Judge alone said SAME on 3 non-reusable pairs, all rejected by the rules first:
+  d15 negation (rules: negation differs), d19 modal (modal verbs differ),
+  d23 output language (output requirements differ)
+
+judge alone:
+  reusable     n=22  judged: same 22  different 0  unsure 0
+  not reusable n=36  judged: same 3  different 32  unsure 1
+
+rules, then judge:
+  reusable     n=22  judged: same 22  different 0  unsure 0
+  not reusable n=36  judged: same 0  different 36  unsure 0
+
+reuse = similarity >= floor, and rules-then-judge says same
+  floor 0.80: coverage 21/22, false reuse 0/36, precision 1.00, non-reusable pairs reaching the verifiers 27/36, judge calls on the gateway path 37/58
+  floor 0.85: coverage 19/22, false reuse 0/36, precision 1.00, non-reusable pairs reaching the verifiers 23/36, judge calls on the gateway path 33/58
+  floor 0.90: coverage 18/22, false reuse 0/36, precision 1.00, non-reusable pairs reaching the verifiers 16/36, judge calls on the gateway path 27/58
+  floor 0.95: coverage 10/22, false reuse 0/36, precision 1.00, non-reusable pairs reaching the verifiers 4/36, judge calls on the gateway path 12/58
+
+judge: 58 calls, 130 prompt tokens per call, median 0.04 s, slowest 2.26 s
+
+=== Run 2: held-out test set, judge qwen2.5:3b (exploratory) ===
+Exploratory: the test set was already used for F30, and the judge model was changed after
+seeing results. The judge prompt is the one frozen for F30, so the "judge alone" counts compare
+the two judge models on the same pairs. The rules now include the output-term rule (F31).
+Command: uv run python bench/judge_eval.py --pairs bench/test-pairs.jsonl --judge-model qwen2.5:3b
+Results: bench/results/test-pairs-qwen2.5_3b-2026-11-29.jsonl
+
+judge alone:
+  reusable     n=29  judged: same 29  different 0  unsure 0
+  not reusable n=51  judged: same 4  different 43  unsure 4
+
+rules, then judge:
+  reusable     n=29  judged: same 21  different 8  unsure 0
+  not reusable n=51  judged: same 3  different 44  unsure 4
+
+reuse = similarity >= floor, and rules-then-judge says same
+  floor 0.80: coverage 15/29, false reuse 2/51, precision 0.88, non-reusable pairs reaching the verifiers 36/51, judge calls on the gateway path 40/80
+  floor 0.85: coverage 9/29, false reuse 2/51, precision 0.82, non-reusable pairs reaching the verifiers 30/51, judge calls on the gateway path 28/80
+  floor 0.90: coverage 1/29, false reuse 2/51, precision 0.33, non-reusable pairs reaching the verifiers 18/51, judge calls on the gateway path 12/80
+  floor 0.95: coverage 1/29, false reuse 1/51, precision 0.50, non-reusable pairs reaching the verifiers 11/51, judge calls on the gateway path 8/80
+
+judge: 80 calls, 136 prompt tokens per call, median 0.05 s, slowest 0.50 s
+FALSE SAME t09 (different_intent, condition, sim 0.7404): 'Can this medicine be taken with food?' / 'Can this medicine be taken on an empty stomach?'
+FALSE SAME t45 (different_intent, comparison_direction, sim 0.9926): 'Is Manila farther from Tokyo than Seoul is?' / 'Is Seoul farther from Tokyo than Manila is?'
+FALSE SAME t54 (different_intent, sql_semantics, sim 0.9208): 'Does SQL COUNT(*) count rows where a column is NULL?' / 'Does SQL COUNT(column_name) count rows where that column is NULL?'
+(t79, units, was also judged SAME and rejected by the output-term rule.)
+
+=== Run 3: meeting benchmark with the small judge, 1k transcript ===
+Gateway:
+  Remove-Item meeting.db* -ErrorAction SilentlyContinue;
+  uv run python -m multi_agent_ai_systems --http 8000 --llm-model llama3.2:3b --llm-db meeting.db
+      --semantic semantic-team=active --min-similarity 0.8 --judge-model qwen2.5:3b
+Benchmark (JUDGE_MODEL in the script set to qwen2.5:3b for the warm-up):
+  uv run python bench/meeting_eval.py --model llama3.2:3b --sizes 1000
+Results: bench/results/meeting-llama3.2_3b-direct+gateway-exact+gateway-semantic-2026-11-29.jsonl
+(this file name is shared with the F34 runs 2-3; it now holds this run)
+
+=== transcript about 1000 tokens
+  direct           exact repeat        direct       0.28s  correct True
+  direct           exact repeat        direct       0.11s  correct True
+  direct           paraphrase          direct       0.14s  correct True
+  direct           different question  direct       0.09s  correct True
+  direct           changed document    direct       0.20s  correct True
+  direct           output requirement  direct       0.64s  correct None
+  direct           long output         direct       3.56s  correct None
+  direct           long output repeat  direct       3.57s  correct None
+  direct total: 8.6 s, model calls 8, tokens 8142 in + 1172 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-exact    exact repeat        upstream     0.56s  correct True
+  gateway-exact    exact repeat        cache        0.00s  correct True
+  gateway-exact    paraphrase          upstream     0.13s  correct True
+  gateway-exact    different question  upstream     0.09s  correct True
+  gateway-exact    changed document    upstream     0.19s  correct True
+  gateway-exact    output requirement  upstream     0.63s  correct None
+  gateway-exact    long output         upstream     3.62s  correct None
+  gateway-exact    long output repeat  cache        0.00s  correct None
+  gateway-exact total: 5.2 s, model calls 6, tokens 6116 in + 643 out, judge calls 0 (0 tokens), correct 5/5
+  gateway-semantic exact repeat        upstream     0.58s  correct True
+  gateway-semantic exact repeat        cache        0.00s  correct True
+  gateway-semantic paraphrase          similar      0.33s  correct True
+  gateway-semantic different question  upstream     0.11s  correct True
+  gateway-semantic changed document    upstream     0.20s  correct True
+  gateway-semantic output requirement  upstream     0.62s  correct None
+  gateway-semantic long output         upstream     3.69s  correct None
+  gateway-semantic long output repeat  cache        0.00s  correct None
+  gateway-semantic total: 5.5 s, model calls 5, tokens 5095 in + 633 out, judge calls 1 (135 tokens), correct 5/5
+
+ollama ps during the semantic mode:
+NAME                       ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL
+llama3.2:3b                a80c4f17acd5    2.6 GB    100% GPU     4096       llamacpp    4 minutes from now
+nomic-embed-text:latest    0a109f422b47    335 MB    100% GPU     2048       llamacpp    4 minutes from now
+qwen2.5:3b                 357c53fb659c    2.2 GB    100% GPU     4096       llamacpp    4 minutes from now
