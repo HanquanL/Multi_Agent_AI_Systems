@@ -1,0 +1,117 @@
+Request order and the backend's prompt-prefix cache, 2026-11-29 (F38)
+
+Purpose: different questions about the same long documents cannot share answers, but share a
+long prompt prefix (system message + transcript). Does the order of requests decide how often
+the backend must read a document again?
+
+Script: bench/prefix_eval.py. Calls Ollama's native /api/chat directly (not the gateway), one
+request at a time, temperature 0, num_predict 150. Each document is a generated meeting
+transcript (bench/meeting_eval.transcript) with its own first line, so documents share no
+prefix; every order and run uses its own documents, so nothing cached by one helps the next.
+Four questions per document: deadline, owner, budget, a 3-bullet summary.
+  grouped:     all questions about A, then all about B, ...
+  interleaved: the first question about every document, then the second, ...
+Ollama reports prompt_eval_count and prompt_eval_duration per request; prompt_eval_count came
+back as the full prompt length every time, cached or not, so prompt_eval_duration ("prompt
+evaluated ... in X s") is the evidence of a cache hit.
+Model: llama3.2-3b-16k:latest (num_ctx 16384) on Ollama 0.40.19, RTX 3060 Ti 8 GB; other models
+unloaded first. OLLAMA_NUM_PARALLEL not set.
+
+=== Run 1: two documents, 8k and 14k ===
+Command: uv run python bench/prefix_eval.py --model llama3.2-3b-16k:latest --sizes 8000 14000
+Only a short "Say OK." warmed the model, so the run's first long request also included the
+first allocation for a long context (see 8k grouped doc A deadline: 7.66 s against 1.32 s for
+the same length afterwards). Its results file was overwritten by run 2 (same name); the output
+below is the only record.
+
+=== documents of about 8000 tokens
+  grouped      doc A deadline   7.94 s, prompt evaluated   7216 tokens in  7.66 s
+  grouped      doc A owner      0.11 s, prompt evaluated   7213 tokens in  0.01 s
+  grouped      doc A budget     0.15 s, prompt evaluated   7216 tokens in  0.01 s
+  grouped      doc A summary    0.74 s, prompt evaluated   7221 tokens in  0.02 s
+  grouped      doc B deadline   1.56 s, prompt evaluated   7216 tokens in  1.32 s
+  grouped      doc B owner      0.11 s, prompt evaluated   7213 tokens in  0.01 s
+  grouped      doc B budget     0.14 s, prompt evaluated   7216 tokens in  0.01 s
+  grouped      doc B summary    0.74 s, prompt evaluated   7221 tokens in  0.02 s
+  grouped total: 11.50 s, prompt evaluated 57732 tokens in 9.07 s
+  interleaved  doc A deadline   1.59 s, prompt evaluated   7217 tokens in  1.33 s
+  interleaved  doc B deadline   1.57 s, prompt evaluated   7217 tokens in  1.33 s
+  interleaved  doc A owner      0.47 s, prompt evaluated   7214 tokens in  0.02 s
+  interleaved  doc B owner      0.37 s, prompt evaluated   7214 tokens in  0.01 s
+  interleaved  doc A budget     0.44 s, prompt evaluated   7217 tokens in  0.02 s
+  interleaved  doc B budget     0.42 s, prompt evaluated   7217 tokens in  0.01 s
+  interleaved  doc A summary    1.02 s, prompt evaluated   7222 tokens in  0.02 s
+  interleaved  doc B summary    1.00 s, prompt evaluated   7222 tokens in  0.02 s
+  interleaved total: 6.88 s, prompt evaluated 57740 tokens in 2.75 s
+
+=== documents of about 14000 tokens
+  grouped      doc A deadline   2.99 s, prompt evaluated  12550 tokens in  2.69 s
+  grouped      doc A owner      0.13 s, prompt evaluated  12547 tokens in  0.02 s
+  grouped      doc A budget     0.17 s, prompt evaluated  12550 tokens in  0.02 s
+  grouped      doc A summary    1.03 s, prompt evaluated  12555 tokens in  0.02 s
+  grouped      doc B deadline   3.30 s, prompt evaluated  12550 tokens in  2.70 s
+  grouped      doc B owner      0.13 s, prompt evaluated  12547 tokens in  0.02 s
+  grouped      doc B budget     0.17 s, prompt evaluated  12550 tokens in  0.02 s
+  grouped      doc B summary    1.14 s, prompt evaluated  12555 tokens in  0.02 s
+  grouped total: 9.07 s, prompt evaluated 100404 tokens in 5.49 s
+  interleaved  doc A deadline   3.31 s, prompt evaluated  12551 tokens in  2.72 s
+  interleaved  doc B deadline   3.39 s, prompt evaluated  12551 tokens in  2.72 s
+  interleaved  doc A owner      0.76 s, prompt evaluated  12548 tokens in  0.02 s
+  interleaved  doc B owner      0.65 s, prompt evaluated  12548 tokens in  0.02 s
+  interleaved  doc A budget     0.68 s, prompt evaluated  12551 tokens in  0.02 s
+  interleaved  doc B budget     0.67 s, prompt evaluated  12551 tokens in  0.02 s
+  interleaved  doc A summary    1.50 s, prompt evaluated  12556 tokens in  0.02 s
+  interleaved  doc B summary    1.14 s, prompt evaluated  12556 tokens in  0.02 s
+  interleaved total: 12.10 s, prompt evaluated 100412 tokens in 5.54 s
+
+=== Run 2: 2, 4 and 6 documents, 14k ===
+Change before the run: a configurable number of documents (--docs) and a long warm-up request
+before timing, so the first timed request does not pay the first long-context allocation.
+Command: uv run python bench/prefix_eval.py --model llama3.2-3b-16k:latest --sizes 14000 --docs 2 4 6
+Results: bench/results/prefix-llama3.2-3b-16k_latest-2026-11-29.jsonl
+
+=== 2 documents of about 14000 tokens
+  grouped total: 8.84 s, prompt evaluated 100428 tokens in 5.52 s
+  interleaved total: 11.49 s, prompt evaluated 100436 tokens in 5.54 s
+  (per request: first question per document 3.06-3.14 s with 2.69-2.72 s prompt evaluation;
+  later questions 0.02-0.03 s prompt evaluation in both orders; total per later request
+  0.13-1.04 s grouped, 0.54-1.47 s interleaved)
+
+=== 4 documents of about 14000 tokens
+  grouped total: 18.15 s, prompt evaluated 200856 tokens in 11.22 s
+  interleaved total: 23.34 s, prompt evaluated 200872 tokens in 11.28 s
+  (per request: first question per document 3.11-3.23 s with 2.74-2.77 s prompt evaluation;
+  later questions 0.02 s prompt evaluation in both orders; total per later request
+  0.13-1.05 s grouped, 0.55-1.46 s interleaved)
+
+=== 6 documents of about 14000 tokens
+  grouped      (first question per document 3.09-3.25 s, prompt evaluated in 2.72-2.79 s;
+               later questions 0.13-1.09 s, prompt evaluated in 0.02 s)
+  grouped total: 27.30 s, prompt evaluated 301284 tokens in 16.82 s
+  interleaved  doc A deadline   3.24 s, prompt evaluated  12554 tokens in  2.79 s
+  interleaved  doc B deadline   3.26 s, prompt evaluated  12554 tokens in  2.80 s
+  interleaved  doc C deadline   3.26 s, prompt evaluated  12554 tokens in  2.80 s
+  interleaved  doc D deadline   3.24 s, prompt evaluated  12554 tokens in  2.78 s
+  interleaved  doc E deadline   3.24 s, prompt evaluated  12554 tokens in  2.79 s
+  interleaved  doc F deadline   3.24 s, prompt evaluated  12554 tokens in  2.79 s
+  interleaved  doc A owner      3.21 s, prompt evaluated  12551 tokens in  2.79 s
+  interleaved  doc B owner      3.20 s, prompt evaluated  12551 tokens in  2.78 s
+  interleaved  doc C owner      3.20 s, prompt evaluated  12551 tokens in  2.78 s
+  interleaved  doc D owner      3.20 s, prompt evaluated  12551 tokens in  2.79 s
+  interleaved  doc E owner      3.21 s, prompt evaluated  12551 tokens in  2.79 s
+  interleaved  doc F owner      3.20 s, prompt evaluated  12551 tokens in  2.78 s
+  interleaved  doc A budget     3.27 s, prompt evaluated  12554 tokens in  2.80 s
+  interleaved  doc B budget     3.28 s, prompt evaluated  12554 tokens in  2.81 s
+  interleaved  doc C budget     3.24 s, prompt evaluated  12554 tokens in  2.78 s
+  interleaved  doc D budget     3.25 s, prompt evaluated  12554 tokens in  2.79 s
+  interleaved  doc E budget     3.24 s, prompt evaluated  12554 tokens in  2.79 s
+  interleaved  doc F budget     3.25 s, prompt evaluated  12554 tokens in  2.79 s
+  interleaved  doc A summary    4.11 s, prompt evaluated  12559 tokens in  2.79 s
+  interleaved  doc B summary    4.11 s, prompt evaluated  12559 tokens in  2.79 s
+  interleaved  doc C summary    4.13 s, prompt evaluated  12559 tokens in  2.80 s
+  interleaved  doc D summary    4.12 s, prompt evaluated  12559 tokens in  2.79 s
+  interleaved  doc E summary    4.12 s, prompt evaluated  12559 tokens in  2.79 s
+  interleaved  doc F summary    4.12 s, prompt evaluated  12559 tokens in  2.80 s
+  interleaved total: 82.92 s, prompt evaluated 301308 tokens in 66.97 s
+
+(The full per-request lines of run 2 are in the results file.)

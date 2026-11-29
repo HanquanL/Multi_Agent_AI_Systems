@@ -757,3 +757,43 @@ same setup, the reworded wave made 4 judgements instead of 7, one per distinct w
 gave the same calls, sources and correctness as above. The time barely changed because a
 resident judge answers in about 0.05 s; the saving is in judge calls. A caller that joins a
 merged group now shares the first caller's lookup, including its max_age. Offline: 336 tests.
+
+## F38. The backend keeps about four documents' prompts cached; interleaving questions over six documents made a session three times slower
+*2026-11-29 · verified (one machine, one model, 14k-token documents, one run per setting)*
+
+`bench/prefix_eval.py` asked four different questions about each of several 14k-token
+transcripts, one request at a time through Ollama's native API, in two orders: grouped by
+document, and interleaved across documents. Different questions cannot share an answer, but
+they share the long prompt prefix, which the backend can cache.
+
+Ollama's `prompt_eval_count` reported the full prompt length on every request, cached or not,
+so it is no evidence of caching; `prompt_eval_duration` is. Reading a 14k document took
+2.69-2.81 s; a later question about a cached document took 0.02-0.03 s of prompt evaluation.
+
+| Documents | Grouped | Interleaved | Prompt evaluation, grouped / interleaved |
+|---|---|---|---|
+| 2 | 8.84 s | 11.49 s | 5.52 s / 5.54 s |
+| 4 | 18.15 s | 23.34 s | 11.22 s / 11.28 s |
+| 6 | 27.30 s | 82.92 s | 16.82 s / 66.97 s |
+
+With 2 or 4 documents the backend kept every document cached in both orders: each document was
+read once. Interleaving still cost 0.4-0.5 s per later request (owner question: 0.13-0.14 s
+grouped, 0.54-0.63 s interleaved) with no extra prompt evaluation, which made sessions 29-30%
+slower; where that time goes was not measured. With 6 documents interleaving evicted every
+document before its next question: all 24 requests read their document again (2.78-2.81 s
+each), and the session took 82.92 s against 27.30 s grouped. The cache held 4 documents and
+not 6 here; whether it is a count of slots or a memory limit was not determined.
+
+For the gateway this is a reason to schedule, not to cache: answers to different questions
+cannot be reused, yet the order in which concurrent requests reach the backend decided a
+threefold difference. A gateway sees every agent's queued requests and could send those that
+share a prefix together. That helps only when requests wait in a queue together; it cannot
+reorder requests that arrive one by one without delaying them.
+
+Limits: one machine, one model, synthetic documents and one run per setting; sequential
+requests, not concurrent ones; the boundary between 4 and 6 documents was not narrowed. A first
+run with two documents had a 7.66 s first request that included the first long-context
+allocation, so its 8k grouped total (11.50 s against 6.88 s interleaved) is not comparable;
+run 2 added a long warm-up. The first run's per-request file was overwritten; its output is in
+the run log.
+Raw output: [runs/2026-11-29-prefix-order.txt](runs/2026-11-29-prefix-order.txt)
