@@ -13,12 +13,13 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).parent))  # so the demo actions import from this folder
 import actions  # noqa: E402
+import recorded  # noqa: E402
 
 START = (
     "uv run --env-file .env python -m multi_agent_ai_systems --http 8000 --edgar "
     "--llm-model llama3.2:3b --db demo-data.db --llm-db demo-llm.db "
     "--semantic semantic-team=active --semantic warm-up=shadow "
-    "--semantic semantic-team=active --semantic-show-log --min-similarity 0.8"
+    "--semantic-show-log --min-similarity 0.8 --judge-model qwen2.5:3b"
 )
 
 def run(coroutine, failure: str = "Gateway request failed"):
@@ -61,14 +62,39 @@ def show(result: actions.ActionResult) -> None:
 st.set_page_config(page_title="Shared gateway demo", layout="wide")
 st.title("Shared gateway for AI applications")
 st.caption("Every button sends MCP requests to the gateway, exactly as an AI application would.")
+page = st.sidebar.radio("Page", ["Live demo", "Recorded results"])
+if page == "Recorded results":
+    st.header("Recorded results (2026-11-29)")
+    st.caption("Computed from the result files in bench/results; see docs/findings.md.")
 
+    st.subheader("Different questions about the same documents (F39)")
+    st.caption("24 questions about 6 long transcripts, sent at once. Scheduling changes only order.")
+    table = recorded.scheduling()
+    st.bar_chart(table["whole burst (s)"], horizontal=True)
+    st.table(table)
+
+    st.subheader("Agents asking at the same moment (F37)")
+    table = recorded.concurrency()
+    st.bar_chart(table, stack=False)
+    st.table(table)
+
+    st.subheader("A reworded long report (F36)")
+    st.caption("Regenerated directly or by exact-match reuse; reused after a judge said SAME.")
+    table = recorded.reworded_report()
+    st.bar_chart(table, stack=False)
+    st.table(table)
+
+    st.subheader("Is semantic reuse safe? (F30, F35, F40)")
+    st.caption("Question pairs written by others; configuration fixed before each run.")
+    st.table(recorded.safety())
+    st.stop()
 tools = run(actions.tool_names())
 st.success("Gateway connected. Tools: " + ", ".join(sorted(tools)))
 if "get_fact" not in tools:
     st.warning("This gateway was started without --edgar, so steps 4 - 6 will fail.")
-    semantic = run(actions.semantic_modes())
-    if semantic.get(actions.SEMANTIC_TEAM) != "active":
-        st.warning(
+semantic = run(actions.semantic_modes())
+if semantic.get(actions.SEMANTIC_TEAM) != "active":
+    st.warning(
         f"Semantic reuse is not active for {actions.SEMANTIC_TEAM}, so step 7 will never reuse. "
         "Start the gateway with the command below."
     )
@@ -139,3 +165,9 @@ for row in (names[:5], names[5:]):
     for column, name in zip(st.columns(5), 
                             row, strict= False):
         column.metric(name, f"{totals[name]:,}")
+st.subheader("Per team")
+teams = run(actions.workload_table())
+if teams:
+    st.table(teams)
+else:
+    st.write("No LLM requests yet.")

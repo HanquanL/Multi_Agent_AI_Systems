@@ -281,6 +281,25 @@ async def current_totals() -> dict[str, int]:
     async with Client(URL) as client:
         return snapshot(await stats(client))
 
+async def workload_table() -> list[Row]:
+    """LLM counters per team, as the gateway keeps them."""
+    async with Client(URL) as client:
+        llm = (await stats(client)).get("inference") or {}
+    table = []
+    for team, c in sorted((llm.get("workloads") or {}).items()):
+        table.append(
+            {
+                "team": team,
+                "model calls": c["calls"],
+                "answers reused": c["cache_hits"],
+                "similar answers reused": c["semantic_hits"],
+                "merged": c["merged"],
+                "tokens spent": c["prompt_tokens_spent"] + c["completion_tokens_spent"],
+                "tokens avoided": c["prompt_tokens_avoided"] + c["completion_tokens_avoided"],
+            }
+        )
+    return table
+
 async def semantic_modes() -> dict[str, str]:
     async with Client(URL) as client:
         semantic = ((await stats(client)).get("inference") or {}).get("semantic") or {}
