@@ -25,6 +25,7 @@ from multi_agent_ai_systems.connectors.openai_compatible import OpenAICompatible
 from multi_agent_ai_systems.gateway import Gateway
 from multi_agent_ai_systems.inference import InferenceGateway, LimitedProvider
 from multi_agent_ai_systems.llm import ModelPrice, ProviderLimits
+from multi_agent_ai_systems.local_nlp import LocalNLPEmbedder
 from multi_agent_ai_systems.scheduling import PrefixScheduler
 from multi_agent_ai_systems.semantic import (
     LLMJudge,
@@ -80,8 +81,13 @@ def build_semantic(args: argparse.Namespace) -> SemanticReuse | None:
             safety_factor=0.8,
         )
 
+    embedder = (
+        LocalNLPEmbedder()
+        if args.semantic_retriever == "local-nlp"
+        else provider(args.embed_model)
+    )
     return SemanticReuse(
-        provider(args.embed_model),
+        embedder,
         VerifierChain(RuleVerifier(), LLMJudge(provider(args.judge_model))),
         dict(args.semantic),
         min_similarity=args.min_similarity,
@@ -181,7 +187,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "shadow (log only) or active (repeatable)",
     )
     parser.add_argument(
-        "--embed-model", default="nomic-embed-text:latest", help="embedding model for --semantic"
+        "--semantic-retriever",
+        choices=("embedding", "local-nlp"),
+        default="embedding",
+        help="candidate retrieval for --semantic: neural embedding (default) or CPU-only NLP",
+    )
+    parser.add_argument(
+        "--embed-model", default="nomic-embed-text:latest",
+        help="embedding model for --semantic-retriever embedding",
     )
     parser.add_argument(
         "--judge-model", default="qwen2.5:7b", help="model that judges question equivalence"
