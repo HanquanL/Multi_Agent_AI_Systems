@@ -884,3 +884,60 @@ Limits: two sets of short single questions written by one assistant (ChatGPT), o
 judge, temperature 0. Error counts this small do not give a stable rate; "1 in 60" is what was
 observed. Claude read the questions before the runs but changed nothing afterwards.
 Raw output: [runs/2026-11-29-judge-eval-test2.txt](runs/2026-11-29-judge-eval-test2.txt)
+
+(F41-F43, on semantic reuse with traditional NLP, are on the branch of PR #1.)
+
+## F44. Deterministic local tools answered every task the 3B model got wrong, with no model call; when the model must first plan the tool call, accuracy rose from 14/90 to 66/90 but tokens did not fall
+*2026-12-04 · verified (plan, tasks, scoring and hypotheses committed before one run)*
+
+Following the professor's suggestion to depend less on models, the gateway can now run trusted
+deterministic tools (`--tools`, off by default): exact decimal `arithmetic`, `unit_convert` with
+an explicit unit table that refuses ambiguous units, and RFC 6901 `json_extract`. Each is a
+typed MCP tool; all run through one `ToolRunner` that validates arguments, bounds input, output,
+concurrency and waiting, caches only results a tool declares public, merges identical calls in
+flight, and keeps statistics apart from the LLM's. A tool that cannot do a task returns a status
+such as `unsupported`; the gateway never falls back to a model by itself.
+
+The benchmark (pre-registered in bench/README.md) used 60 synthetic tasks, 20 per kind, with
+ground truth computed independently of the tools, sent as 90 requests by three concurrent agents
+(15 tasks asked by all three). Model `llama3.2:3b`, temperature 0, answers capped at 64 tokens.
+
+| Mode | Accuracy | Wall time | Model calls | Tokens in + out |
+|---|---|---|---|---|
+| A: model directly | 14/90 | 16.9 s | 90 | 14,818 + 2,171 |
+| B: gateway `generate` | 14/90 | 14.5 s | 68 (22 cache hits) | 10,790 + 1,969 |
+| C1: tools, structured arguments | **90/90** | **0.1 s** | **0** | 0 |
+| C2: model plans the call, then the tool | **66/90** (67 with fallback) | 14.7 s | 60 plans + 11 fallbacks | 24,203 + 1,785 |
+
+All five hypotheses held, one only partly. H1: C1 made no model call and answered all 90
+correctly. H2: A and B scored 0/30 on arithmetic and on unit conversion (14/30 on JSON); C1
+scored 30/30 on each. H3: C2 made one planning call per distinct task (60, plus 29 cache hits
+and 1 merge), and planning errors limited it: 15 requests got no usable tool result (the planner
+picked the wrong tool or invalid arguments) and 9 got a correct computation of the wrong thing,
+such as US gallons planned for "imperial gallons". Falling back to the model fixed 1 of the 15.
+H4, partly: B avoided 22 of 90 model calls (24%), not a third, because 4 shared tasks had
+answers cut off at the token cap; the gateway does not store a truncated answer, so all three
+agents called the model for those. H5: with a cacheable read-only test tool (aggregating 200,000
+generated rows), public caching halved executions (60 → 30) and wall time (0.34 → 0.17 s) with
+identical results; nothing merged, since at about 6 ms a call repeats rarely overlapped.
+
+The 0/30 scores have two causes. On unit conversion the model was simply wrong: no number in any
+reply was within tolerance (12 imperial gallons gave 11333.6 ml against 54553.08). On arithmetic
+the model often wrote out its working despite "Answer with the number only", the pre-registered
+rule took the first number in the reply, and 26 of 90 replies hit the 64-token cap. Rescoring
+the same replies by their last or any number (exploratory) gives 5/30, so the conclusion stands.
+
+What this shows: for tasks a deterministic tool can do, the tool is exact, takes milliseconds
+and uses no GPU, where a small model is unreliable. The fair comparison for an agent that only
+has natural language is C2 against A: about the same time and more prompt tokens (the planning
+prompt is long), but 66/90 correct instead of 14/90. So here tool-first execution bought
+correctness rather than saving tokens; it saves model work only when the caller already has
+structured input (C1). C1's advantage combines structured input with the gateway and does not
+separate the two.
+
+Limits: synthetic tasks of three kinds, one 3B model, one run per mode, modes in a fixed order
+(B could gain from the backend's prompt cache after A), a 64-token answer cap that cut some
+working short (a larger cap might help the model at a higher token cost; not tested), and a cheap
+test tool for D. A larger model would score higher on A, B and C2. USD and per-call GPU use were
+not measured.
+Raw output: [runs/2026-12-04-tool-first.txt](runs/2026-12-04-tool-first.txt)
