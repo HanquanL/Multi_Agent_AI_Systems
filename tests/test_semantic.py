@@ -20,6 +20,7 @@ from multi_agent_ai_systems.semantic import (
     context_aware_conflict,
     decide,
     rule_conflict,
+    _quoted,
 )
 
 
@@ -305,3 +306,35 @@ def test_without_background_it_matches_the_old_rules():
         assert (context_aware_conflict(question, earlier) is None) == (
             rule_conflict(question, earlier) is None
         )
+
+V2_STILL_DIFFERENT = [  # v1 let these through to the judge
+    ("Describe the product.", "Do not mention the price. Describe the product."),
+    ("Explain inflation.", "My manager says not to include any numbers. Explain inflation."),
+    ("The sign says 'closed'. What does it mean?", "The sign says 'open'. What does it mean?"),
+]
+V2_STILL_PASSES = [  # background that must not start rejecting
+    ("What is a checksum?", "The log says 'checksum failed'. What is a checksum?"),
+    ("What does diversification mean?",
+     "My adviser says not to put all savings in one stock. What does diversification mean?"),
+    *BACKGROUND_ONLY,
+]
+
+
+@pytest.mark.parametrize(("earlier", "question"), V2_STILL_DIFFERENT)
+def test_v2_keeps_instructions_reported_instructions_and_quoted_input(earlier, question):
+    assert context_aware_conflict(question, earlier) is None  # what v1 did
+    assert context_aware_conflict(question, earlier, version=2) is not None
+
+
+@pytest.mark.parametrize(("earlier", "question"), V2_STILL_PASSES)
+def test_v2_still_skips_background(earlier, question):
+    assert context_aware_conflict(question, earlier, version=2) is None
+
+
+@pytest.mark.parametrize(("earlier", "question"), STILL_DIFFERENT)
+def test_v2_keeps_every_v1_rejection(earlier, question):
+    assert context_aware_conflict(question, earlier, version=2) is not None
+
+
+def test_apostrophes_in_words_are_not_quotes():
+    assert _quoted("I don't know the banks' rules. What is 'APR'?") == ["apr"]

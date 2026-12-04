@@ -171,6 +171,14 @@ _REPORTING = re.compile(
     r"\b(?:says?|said|calls?|called|mentions?|describes?|lists?|shows?|asks?|wants?|"
     r"requires?|recommends?|states?)\b"
 )
+_DIRECTIVE_START = frozenset("do don't never always".split())
+_ANSWER_VERBS = (
+    "add answer avoid cite explain give include keep limit list mention omit respond show "
+    "use write"
+)
+_REPORTED_DIRECTIVE = re.compile(rf"\b(?:not )?to (?:{'|'.join(_ANSWER_VERBS.split())})\b")
+_QUOTED = re.compile(r"(?<!\w)'([^']+?)'(?!\w)|\"([^\"]+)\"|\u201c([^\u201d]+)\u201d")
+
 _REASONS = {
     "negation": "negation differs",
     "modal": "modal verbs differ",
@@ -179,26 +187,37 @@ _REASONS = {
 }
 
 
+def _quoted(text: str) -> list[str]:
+    """Quoted passages, lowercased. Apostrophes inside words (don't, banks') are not quotes."""
+    return sorted("".join(groups).strip().lower() for groups in _QUOTED.findall(text))
 
-def _is_background(sentence: str) -> bool:
+def _is_background(sentence: str, version: int = 1) -> bool:
     """True only for a sentence that clearly just describes the situation: not a question, a
     request or a constraint on the answer, and told by the asker or reported from a source.
-    Anything unclear is not background, so its words keep counting."""
+    Anything unclear is not background, so its words keep counting. Version 2 also keeps
+    sentences that start with an instruction ("Do not ...") and reported instructions about
+    the answer ("says not to include ..."), and does not read a sentence-initial verb such as
+    "Mention" as a report."""
     lowered = sentence.lower().replace("\u2019", "'").strip()
     words = _WORD.findall(lowered)
     if not words or lowered.endswith("?") or words[0] in _IMPERATIVES:
+        return False
+    if version >= 2 and (words[0] in _DIRECTIVE_START or _REPORTED_DIRECTIVE.search(lowered)):
         return False
     if _REQUEST_PHRASES.search(lowered) or _ANSWER_WORDS & set(words):
         return False
     if _CONSTRAINT.search(lowered):
         return False
-    return bool(_NARRATOR.match(lowered) or _REPORTING.search(lowered))
+    reported = _REPORTING.search(lowered)
+    if version >= 2 and reported is not None and reported.start() == 0:
+        reported = None  # a sentence that starts with the verb is an instruction, not a report
+    return bool(_NARRATOR.match(lowered) or reported)
 
 
-def checked_text(text: str) -> str:
+def checked_text(text: str, version: int = 1) -> str:
     """The text without its background sentences, or all of it if every sentence is background."""
     sentences = [s for s in _SENTENCE_END.split(text.strip()) if s]
-    kept = [s for s in sentences if not _is_background(s)]
+    kept = [s for s in sentences if not _is_background(s, version)]
     return " ".join(kept) if kept else text
 
 
@@ -213,19 +232,24 @@ def _labels(text: str) -> set[str]:
     return labels
 
 
-def context_aware_conflict(question: str, earlier: str) -> str | None:
+def context_aware_conflict(question: str, earlier: str, *, version: int = 1) -> str | None:
     """Rejects when a sentence that may say what is asked has a negation, modal, direction word
     or output requirement that the other question has nowhere. Background sentences add no
     requirement, but a word in them still matches the other question's request. Numbers and
     units are compared over the whole text, since a quantity in the background can change the
-    answer. With no background sentences this is exactly rule_conflict. None is not evidence
-    that the questions are the same."""
+    answer. Version 2 also rejects when both questions quote text and the quotes differ: quoted
+    text is input the answer is about. With no background sentences and no quotes this is
+    exactly rule_conflict. None is not evidence that the questions are the same."""
     if sorted(_NUMBER.findall(question)) != sorted(_NUMBER.findall(earlier)):
         return "numbers differ"
     if _output_terms(question) & _UNIT_NAMES != _output_terms(earlier) & _UNIT_NAMES:
         return "units differ"
-    unmatched = (_labels(checked_text(question)) - _labels(earlier)) | (
-        _labels(checked_text(earlier)) - _labels(question)
+    if version >= 2:
+        new, old = _quoted(question), _quoted(earlier)
+        if new and old and new != old:
+            return "quoted text differs"
+    unmatched = (_labels(checked_text(question, version)) - _labels(earlier)) | (
+        _labels(checked_text(earlier, version)) - _labels(question)
     )
     for kind, reason in _REASONS.items():
         if any(label.startswith(f"{kind}:") for label in unmatched):
@@ -238,8 +262,11 @@ class RuleVerifier:
 
     name = "rules"
 
-    def __init__(self, *, context_aware: bool = False):
-        self.conflict = context_aware_conflict if context_aware else rule_conflict
+    def __init__(self, *, context_aware: bool = False, version: int = 1):
+        if context_aware:
+            self.conflict = lambda q, e: context_aware_conflict(q, e, version=version)
+        else:
+            self.conflict = rule_conflict
 
     async def verify(self, question: str, earlier: str) -> Judgement:
         reason = self.conflict(question, earlier)

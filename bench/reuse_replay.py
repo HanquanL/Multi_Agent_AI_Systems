@@ -22,6 +22,7 @@ Rules = Callable[[str, str], str | None]
 RULES: dict[str, Rules] = {
     "current rules": rule_conflict,
     "context-aware v1": context_aware_conflict,
+    "context-aware v2": lambda q, e: context_aware_conflict(q, e, version=2),
 }
 
 
@@ -91,11 +92,13 @@ async def main() -> None:
                 result = replay(rows, retrieved, rules)
                 cells = "  ".join(f"{k} {v}" for k, v in result.items())
                 print(f"   {name:<26} embedding calls {embeds * len(rows):>3}  {cells}")
+        names = list(RULES)
+        before, after = RULES[names[-2]], RULES[names[-1]]
         for r in rows:
-            old, new = rule_conflict(r["b"], r["a"]), context_aware_conflict(r["b"], r["a"])
+            old, new = before(r["b"], r["a"]), after(r["b"], r["a"])
             if (old is None) != (new is None):
                 kind = "reusable" if r["direct_answer_reuse"] else "NOT reusable"
-                print(f"   changed {r['id']} ({kind}, judge {r['judge']}, "
+                print(f"   {names[-1]} changed {r['id']} ({kind}, judge {r['judge']}, "
                       f"similarity {r['similarity']}): {old} -> {new}")
 
 
