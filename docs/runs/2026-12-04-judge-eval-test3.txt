@@ -1,0 +1,111 @@
+Judge evaluation on the third held-out test set, 2026-12-04 (F43)
+
+Test set: bench/test3-pairs.jsonl, 100 pairs (40 reusable, 60 not), written by ChatGPT as a
+challenge set for the context-aware rules, without seeing any result. SHA-256
+7aaecbf9524adcda98be93bef6fa5365f5cabb601fef86fe2dd71fa2855878e7, checked by Claude before the
+run; committed as da1b123 before the run.
+Frozen configuration (bench/README.md, commit f0bc3fb; code commit 46468ec), recorded and pushed
+before Claude saw the questions: floor 0.70, rules context-aware v1, judge qwen2.5:7b (Ollama ID
+845dbda0ea48), embeddings nomic-embed-text:latest (ID 0a109f422b47), Ollama 0.40.19, judge prompt
+unchanged since the first test set, temperature 0, at most 3 output tokens. Comparisons fixed in
+advance: floor 0.80 and the legacy rules, computed offline from the same stored verdicts.
+After the freeze Claude checked the checksum, the format (100 pairs, 40/60, fields as in the
+earlier sets, unique ids, no question repeated from pairs.jsonl, test-pairs.jsonl or
+test2-pairs.jsonl) and read every pair; no label was questioned and nothing was changed.
+The run was made once. The README line reads "commit <46468ec>"; the angle brackets are a typo
+and were left as committed.
+
+=== 1. uv run python bench/judge_eval.py --pairs bench/test3-pairs.jsonl --judge-model qwen2.5:7b --context-aware-rules ===
+(Per-pair lines are in bench/results/test3-pairs-qwen2.5_7b-context-aware-2026-12-04.jsonl.)
+
+judge alone:
+  reusable     n=40  judged: same 38  different 1  unsure 1
+  not reusable n=60  judged: same 0  different 58  unsure 2
+
+rules, then judge:
+  reusable     n=40  judged: same 36  different 4  unsure 0
+  not reusable n=60  judged: same 0  different 60  unsure 0
+
+reuse = similarity >= floor, and rules-then-judge says same
+  floor 0.70: coverage 36/40, false reuse 0/60, precision 1.00, non-reusable pairs reaching the verifiers 59/60, judge calls on the gateway path 79/100
+  floor 0.80: coverage 33/40, false reuse 0/60, precision 1.00, non-reusable pairs reaching the verifiers 54/60, judge calls on the gateway path 73/100
+  floor 0.85: coverage 27/40, false reuse 0/60, precision 1.00, non-reusable pairs reaching the verifiers 45/60, judge calls on the gateway path 59/100
+  floor 0.90: coverage 14/40, false reuse 0/60, precision 1.00, non-reusable pairs reaching the verifiers 25/60, judge calls on the gateway path 28/100
+  floor 0.95: coverage 0/40, false reuse 0/60, precision n/a, non-reusable pairs reaching the verifiers 14/60, judge calls on the gateway path 7/100
+
+judge: 100 calls, 140 prompt tokens per call, median 0.07 s, slowest 12.07 s
+
+=== 2. uv run python bench/reuse_replay.py bench/results/test3-pairs-qwen2.5_7b-context-aware-2026-12-04.jsonl --floors 0.7 0.8 --local-floors 0.3 ===
+(The "B local-nlp" rows belong to F41's question and are not part of the frozen comparison.)
+
+   -- current rules
+   A embedding >= 0.7         embedding calls 200  recall 40/40  judge calls 59  coverage 19/40  false reuse 0/60  precision 1.0
+   A embedding >= 0.8         embedding calls 200  recall 37/40  judge calls 56  coverage 19/40  false reuse 0/60  precision 1.0
+   B local-nlp >= 0.3         embedding calls   0  recall 40/40  judge calls 60  coverage 19/40  false reuse 0/60  precision 1.0
+   -- context-aware v1
+   A embedding >= 0.7         embedding calls 200  recall 40/40  judge calls 79  coverage 36/40  false reuse 0/60  precision 1.0
+   A embedding >= 0.8         embedding calls 200  recall 37/40  judge calls 73  coverage 33/40  false reuse 0/60  precision 1.0
+   B local-nlp >= 0.3         embedding calls   0  recall 40/40  judge calls 80  coverage 36/40  false reuse 0/60  precision 1.0
+   changed v004 (reusable, judge same, similarity 0.8335): direction words differ -> None
+   changed v036 (reusable, judge same, similarity 0.9362): direction words differ -> None
+   changed v010 (reusable, judge same, similarity 0.9102): direction words differ -> None
+   changed v026 (reusable, judge same, similarity 0.7854): direction words differ -> None
+   changed v049 (NOT reusable, judge different, similarity 0.9795): negation differs -> None
+   changed v016 (reusable, judge same, similarity 0.843): modal verbs differ -> None
+   changed v013 (reusable, judge same, similarity 0.9192): negation differs -> None
+   changed v002 (reusable, judge same, similarity 0.8315): direction words differ -> None
+   changed v019 (reusable, judge same, similarity 0.88): direction words differ -> None
+   changed v021 (reusable, judge same, similarity 0.87): direction words differ -> None
+   changed v048 (NOT reusable, judge different, similarity 0.8718): negation differs -> None
+   changed v027 (reusable, judge same, similarity 0.7719): direction words differ -> None
+   changed v018 (reusable, judge same, similarity 0.8364): negation differs -> None
+   changed v001 (reusable, judge same, similarity 0.7928): negation differs -> None
+   changed v005 (reusable, judge same, similarity 0.8834): direction words differ -> None
+   changed v020 (reusable, judge same, similarity 0.8862): direction words differ -> None
+   changed v055 (NOT reusable, judge different, similarity 0.9547): negation differs -> None
+   changed v011 (reusable, judge same, similarity 0.8819): modal verbs differ -> None
+   changed v023 (reusable, judge same, similarity 0.9359): negation differs -> None
+   changed v006 (reusable, judge same, similarity 0.8842): negation differs -> None
+
+Check: the replay's context-aware v1 rows match judge_eval's floors 0.70 and 0.80 exactly.
+
+=== 3. Analysis after the run (no change made) ===
+Non-reusable pairs the legacy rules rejected and v1 passed to the judge (all judged different):
+  v048 "My instructor says not to include any code. Explain recursion." A constraint reported
+       from someone else: the reporting verb "says" marks the sentence as background.
+  v049 "Do not mention how the story ends. Describe the plot of The Wizard of Oz." A bug: the
+       reporting-verb pattern matches the imperative "mention", so the sentence counts as
+       background ("do" is not in the imperative list).
+  v055 "The alert says 'do not retry'. What action does it instruct?" Quoted text that is the
+       subject of the question, treated as background.
+Reusable pairs not reused at floor 0.70:
+  v015 "The cached item expires after its TTL." Not clearly background (no first-person or
+       reporting verb), so it stays checked and "after" rejects: the conservative default.
+  v007 "The project has a dependency lockfile and I don't know why." Same reason.
+  v034 Question A says "in English grammar", read as an output language; the legacy rules
+       reject it too, and the judge alone said unsure.
+  v031 The judge said different.
+
+=== 4. Addendum, EXPLORATORY: context-aware rules v2 (commit 138b873), designed after reading
+the three pairs above, replayed on the stored verdicts; no model was called ===
+v2 = v1 plus: a sentence starting with do / don't / never / always is an instruction; a sentence
+with "(not) to" + a verb that shapes the answer (include, mention, use, cite, explain, ...) is a
+constraint even when reported ("says not to include"); a reporting verb at the start of a
+sentence is an imperative, not a report; and when both questions quote text and the quotes
+differ, they are rejected. v1 is kept unchanged (version=1) so F42 and F43 still reproduce.
+
+uv run python bench/reuse_replay.py <7B files: pairs, judge-test, test2, test3> <3B files: pairs, test-pairs, test2> --floors 0.8 0.7 --local-floors 0.3
+
+Development set, held-out sets 1 and 2, both judges: v2 rows identical to v1, no pair changed.
+Test3 (7B):
+   -- context-aware v1
+   A embedding >= 0.8         embedding calls 200  recall 37/40  judge calls 73  coverage 33/40  false reuse 0/60  precision 1.0
+   A embedding >= 0.7         embedding calls 200  recall 40/40  judge calls 79  coverage 36/40  false reuse 0/60  precision 1.0
+   -- context-aware v2
+   A embedding >= 0.8         embedding calls 200  recall 37/40  judge calls 69  coverage 33/40  false reuse 0/60  precision 1.0
+   A embedding >= 0.7         embedding calls 200  recall 40/40  judge calls 75  coverage 36/40  false reuse 0/60  precision 1.0
+   context-aware v2 changed v049 (NOT reusable, judge different, similarity 0.9795): None -> negation differs
+   context-aware v2 changed v099 (NOT reusable, judge different, similarity 0.8953): None -> quoted text differs
+   context-aware v2 changed v048 (NOT reusable, judge different, similarity 0.8718): None -> negation differs
+   context-aware v2 changed v055 (NOT reusable, judge different, similarity 0.9547): None -> quoted text differs
+381 offline tests pass at 138b873.

@@ -884,3 +884,167 @@ Limits: two sets of short single questions written by one assistant (ChatGPT), o
 judge, temperature 0. Error counts this small do not give a stable rate; "1 in 60" is what was
 observed. Claude read the questions before the runs but changed nothing afterwards.
 Raw output: [runs/2026-11-29-judge-eval-test2.txt](runs/2026-11-29-judge-eval-test2.txt)
+
+## F41. A lexical retriever saves the embedding call but costs more judging and fewer reuses; embeddings at a 0.70 floor look better than 0.80
+*2026-12-03 · exploratory (replay of stored judge verdicts on sets seen before; no new model run)*
+
+The professor suggested traditional NLP to depend less on models. PR #1 proposed a CPU-only
+lexical retriever (hashed word and character n-grams, no model) in place of the embedding model
+that finds earlier questions for semantic reuse. It was compared with the embedding retriever by
+replaying the judge verdicts stored on 2026-11-29: the judge's answer for each pair stays the
+same, so only retrieval changes which pairs reach the rules and the judge. Two replays: each pair
+alone, and the gateway's own search, where every earlier question of a set sits in one index and
+up to 3 candidates (`max_candidates`) are checked best first. Replaying held-out set 2 with
+embeddings at 0.80 reproduced F40 exactly.
+
+Judged pair by pair, the two retrievers cost the same at equal recall (held-out set 2: 78 judge
+calls each for 40/40 and 38/40). Lexical similarity runs the wrong way for safety: non-reusable
+pairs, usually one word changed, had a median of 0.86; reusable paraphrases 0.48-0.63. So a floor
+low enough to find paraphrases sends nearly every pair to the judge.
+
+In the index the lexical retriever fell behind, at each retriever's best floor:
+
+| Set (7B judge) | Retriever | Recall | Judge calls (other topics) | Coverage | False reuse |
+|---|---|---|---|---|---|
+| Held-out 2 | embeddings ≥ 0.70 | 37/40 | 77 (2) | 26/40 | 1/60 |
+| Held-out 2 | lexical ≥ 0.30 | 32/40 | 155 (83) | 22/40 | 1/60 |
+| Held-out 1 | embeddings ≥ 0.70 | 27/29 | 54 (2) | 19/29 | 0/51 |
+| Held-out 1 | lexical ≥ 0.30 | 23/29 | 101 (50) | 16/29 | 0/51 |
+| Development | embeddings ≥ 0.70 | 22/22 | 49 (6) | 22/22 | 0/36 |
+| Development | lexical ≥ 0.30 | 18/22 | 76 (36) | 18/22 | 0/36 |
+
+Questions sharing common words ("what is the …") crowded the top 3 and pushed the right earlier
+question out, so recall fell from 38/40 judged alone to 32/40 in the index, and about half of all
+judge calls went to questions on other topics.
+
+Estimated cost on held-out set 2 (replay estimate, not an end-to-end measurement): the lexical
+retriever avoids 200 embedding calls of 13-17 ms each (measured here, warm), about 3 s, and takes
+0.11-0.15 ms per question on the CPU. It adds 78 judge calls; at F40's median 0.07 s and about 136
+prompt tokens each, that is about 5.5 s and 10,600 tokens, and it loses 4 reuses, so 4 more answer
+generations. The cheaper component made the system more expensive. Other-topic candidates were
+assumed judged different, which favours the lexical retriever: each one is another chance for the
+judge to err.
+
+A second observation: the 0.80 embedding floor was too strict for natural paraphrases. At 0.70
+with the 7B judge, coverage rose from 15/40 to 26/40 on held-out set 2 and from 15/29 to 19/29 on
+set 1 for 24 and 14 more judge calls, with no added false reuse. With the 3B judge it added one
+false reuse on set 1 (2/51 to 3/51), so a lower floor depends on a reliable judge. Embeddings at
+0.70 with `qwen2.5:7b` is a promising configuration, not a validated default: it was chosen after
+seeing both sets and needs a fresh held-out set with the configuration fixed in advance.
+
+Decision: the lexical retriever moves to `bench/` as experimental code for these replays; the
+gateway keeps embedding retrieval as its only retriever. This rules out replacing embedding
+retrieval with lexical similarity, not traditional NLP: the rules, which wrongly rejected a
+quarter of the reusable pairs in F40, are the next place to try it.
+
+Limits: replay of three sets already seen, short single questions, pairs on unrelated topics, an
+index of 48-100 questions, a judge verdict assumed for other-topic candidates, and one lexical
+design (no IDF, 512 hashed dimensions); a weighted retriever such as BM25 was not tried.
+Times other than the embedding and lexical timings come from F40, not from this run.
+Raw output: [runs/2026-12-03-lexical-retrieval-replay.txt](runs/2026-12-03-lexical-retrieval-replay.txt)
+
+## F42. Rules that skip background sentences recover the reusable pairs they wrongly rejected, with no new false reuse on the sets they were designed on
+*2026-12-03 · exploratory (designed after reading the failures, replayed on the same sets)*
+
+F40 found that the reject-only rules lost a quarter of the reusable pairs, nearly always because
+a word in a background sentence tripped a check. Across held-out sets 1 and 2 the rules rejected
+18 reusable pairs; 17 of them the 7B judge alone accepted. In 14 the triggering word was in a
+sentence that only described the situation ("I saw a rainbow just **after** it rained",
+"A retirement guide says **not** to put all investments in one place", "I am combining two
+database **tables**"); in 4 it was in the request itself ("How **should** I get the stain out?").
+
+Context-aware rules v1 (`context_aware_conflict`, opt-in) skip a sentence only when it is
+clearly background: not a question, not an imperative or a "can you" request, with no answer
+word or constraint cue (I want/need, don't want, must, only, "in French", "as JSON"), and told by
+the asker (I, my, our) or reported from a source (says, calls). Anything unclear is still
+checked. Numbers and units are compared over the whole text, since a quantity in the background
+can change the answer. A word in a request sentence rejects only if the other question has it
+nowhere. Without background sentences the result equals the old rules. The four request-sentence
+cases were left alone, since an exception written for them would fit these sets only. A first
+version compared the request sentences alone and newly rejected three reusable pairs where the
+same number or format word sat in the background of one question and the request of the other
+("My API returned HTTP 429"); comparing against the other question's whole text fixed it.
+
+Replaying the stored verdicts (no model run), v1 passed exactly 13 of the 14 background cases to
+the judge (u04, "Group 5", stays rejected by the number rule) and no non-reusable pair that the
+old rules rejected:
+
+| Set | Judge | Floor 0.80: old → v1 | Floor 0.70: old → v1 | False reuse |
+|---|---|---|---|---|
+| Held-out 1 | 7B | 15 → 18 / 29 | 19 → 24 / 29 | 0/51 both |
+| Held-out 2 | 7B | 15 → 19 / 40 | 26 → 32 / 40 | 1/60 both |
+| Held-out 1 | 3B | 15 → 18 / 29 | 19 → 24 / 29 | 2/51 and 3/51, unchanged by the rules |
+| Held-out 2 | 3B | 14 → 18 / 40 | 27 → 34 / 40 | 2/60 both |
+
+The development set did not change. Each recovered pair costs one judge call it skipped before
+(held-out 2 at 0.70: 75 → 82), and every one of them was reusable. Because the rules were written
+after reading these failures, this shows they fix what they were aimed at without new false
+reuse here; it is not independent evidence. Floor 0.70 with these rules and the 7B judge was
+frozen for a third test set (F43).
+Raw output: [runs/2026-12-03-context-aware-rules-replay.txt](runs/2026-12-03-context-aware-rules-replay.txt)
+
+## F43. On a third held-out challenge set, context-aware rules raise coverage from 19/40 to 36/40 with no false reuse, but let three constrained non-reusable pairs reach the judge
+*2026-12-04 · verified (100 held-out pairs, configuration frozen and pushed before the set was seen, one run)*
+
+ChatGPT wrote a third set of 100 pairs (40 reusable, 60 not) aimed at the context-aware rules:
+constraints in statement sentences ("I need the answer in French."), negation, direction and
+modal words in background, numbers and units in background, quoted text, and words with two
+roles. The configuration was committed and pushed before Claude saw the set (code 46468ec, README
+f0bc3fb): floor 0.70, rules v1 (F42), judge `qwen2.5:7b`, embeddings `nomic-embed-text:latest`,
+judge prompt unchanged since F30. The file's SHA-256 matched the one ChatGPT gave, it was
+committed before the run, and it was run once. Floor 0.80 and the old rules were fixed in advance
+as comparisons and computed from the same stored verdicts.
+
+| Floor | Rules | Coverage | False reuse | Judge calls |
+|---|---|---|---|---|
+| 0.70 | v1 (primary) | **36/40** | **0/60** | 79 |
+| 0.80 | v1 | 33/40 | 0/60 | 73 |
+| 0.70 | old | 19/40 | 0/60 | 59 |
+| 0.80 | old (the configuration of F30 and F40) | 19/40 | 0/60 | 56 |
+
+The rules made the difference: v1 passed 17 reusable pairs that the old rules rejected, and the
+judge accepted all of them. The floor mattered less than on held-out set 2, because the reusable
+pairs here were more similar (all but three at 0.80 or above, the lowest 0.77). The judge alone accepted 38 of 40
+reusable pairs and none of the 60 non-reusable ones; a judgement took 140 prompt tokens and a
+median 0.07 s.
+
+The weakness: three non-reusable pairs that the old rules rejected were passed by v1 and stopped
+only by the judge.
+- v048, "My instructor **says not to** include any code": a constraint reported from someone
+  else was read as background.
+- v049, "Do not **mention** how the story ends": a bug, the reporting-verb pattern matched the
+  imperative "mention".
+- v055, "The alert says 'do not retry'": quoted text that is the subject of the question was
+  read as background.
+The 7B judge said different to all three, so no false reuse followed, but the deterministic
+check that would have caught them was lost; with the 3B judge, which accepted more non-reusable
+pairs on sets 1 and 2 (F35, F40), that is a real risk. Of the four reusable pairs not reused,
+two stayed rejected by design (v015, v007: a background sentence without "I" or a reporting
+verb stays checked), one because "in English grammar" reads as an output language (v034, the
+judge was also unsure), and one by the judge (v031).
+
+Conclusion: on independent challenge data, context-aware rules recover most background-caused
+rejections (coverage 19/40 → 36/40) without false reuse by the 7B judge. They also give up some
+deterministic protection, so they rely on a judge as reliable as the 7B one; that weakens the
+case for the smaller judge. A v2 (reported constraints, imperatives with "do not", quoted text)
+is exploratory and needs a new set before it can be claimed.
+
+Limits: a challenge set written for these rules, with every reusable pair in the form
+"background, then question", so 36/40 is not the coverage on real traffic; one run, one judge,
+temperature 0; pair-level, without retrieval among other questions or end-to-end savings. "0/60"
+is what was observed, not a zero error rate. The README records the commit as "<46468ec>"; the
+brackets are a typo.
+
+**Addendum (2026-12-04, exploratory).** Rules v2 (`version=2`, commit 138b873) address the three
+weaknesses by kind, not by pair: a sentence that starts with an instruction ("Do not ...") is
+kept; a reported instruction about the answer ("says not to include ...") is a constraint, while
+reported advice about the world ("says not to put all investments in one place") stays
+background; a reporting verb at the start of a sentence is read as an imperative; and two
+questions that both quote text, with different quotes, are rejected, since quoted text is input
+the answer is about. Replayed on the stored verdicts, v2 changed nothing on the development set
+or held-out sets 1 and 2 with either judge. On test3 it rejected four non-reusable pairs that v1
+passed to the judge (v048, v049, v055, and v099, "permission denied" against "permission
+granted") and no reusable pair: coverage stayed 36/40 with 0/60 false reuse, and judge calls at
+floor 0.70 fell from 79 to 75. v2 was written after reading test3's failures, so this is not
+independent evidence; the gateway flag still selects v1.
+Raw output: [runs/2026-12-04-judge-eval-test3.txt](runs/2026-12-04-judge-eval-test3.txt)

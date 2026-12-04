@@ -144,14 +144,132 @@ def rule_conflict(question: str, earlier: str) -> str | None:
         return "output requirements differ"
     return None
 
+_SENTENCE_END = re.compile(r"(?<=[.?!])\s+")
+_IMPERATIVES = frozenset(
+    "answer calculate compare convert define describe estimate explain give include keep list "
+    "name outline please provide reply respond show summarize summarise tell translate use "
+    "write".split()
+)
+_ANSWER_WORDS = frozenset(
+    "answer explanation format output reply response result results summary translation".split()
+)
+_UNIT_NAMES = frozenset(
+    "milliliter liter ounce pound gram kilogram meter kilometer mile foot inch celsius "
+    "fahrenheit kelvin".split()
+)
+_LANGUAGES_AND_FORMATS = "|".join(
+    sorted(re.escape(form) for form, name in _OUTPUT_FORMS.items() if name not in _UNIT_NAMES)
+)
+_CONSTRAINT = re.compile(  # a sentence that puts a requirement on the answer
+    r"^(?:i|we)(?: only| just| really)? (?:want|need|prefer|care|would like)\b"
+    r"|^(?:i|we) (?:do not|don't) (?:want|need)\b"
+    r"|\b(?:must|only|has to|have to|needs to be|should be)\b"
+    rf"|\b(?:in|into|as|to) (?:a |an )?(?:{_LANGUAGES_AND_FORMATS})\b"
+)
+_NARRATOR = re.compile(r"^(?:i|i'm|i've|i'd|my|we|we're|we've|our)\b")
+_REPORTING = re.compile(
+    r"\b(?:says?|said|calls?|called|mentions?|describes?|lists?|shows?|asks?|wants?|"
+    r"requires?|recommends?|states?)\b"
+)
+_DIRECTIVE_START = frozenset("do don't never always".split())
+_ANSWER_VERBS = (
+    "add answer avoid cite explain give include keep limit list mention omit respond show "
+    "use write"
+)
+_REPORTED_DIRECTIVE = re.compile(rf"\b(?:not )?to (?:{'|'.join(_ANSWER_VERBS.split())})\b")
+_QUOTED = re.compile(r"(?<!\w)'([^']+?)'(?!\w)|\"([^\"]+)\"|\u201c([^\u201d]+)\u201d")
+
+_REASONS = {
+    "negation": "negation differs",
+    "modal": "modal verbs differ",
+    "direction": "direction words differ",
+    "output": "output requirements differ",
+}
+
+
+def _quoted(text: str) -> list[str]:
+    """Quoted passages, lowercased. Apostrophes inside words (don't, banks') are not quotes."""
+    return sorted("".join(groups).strip().lower() for groups in _QUOTED.findall(text))
+
+def _is_background(sentence: str, version: int = 1) -> bool:
+    """True only for a sentence that clearly just describes the situation: not a question, a
+    request or a constraint on the answer, and told by the asker or reported from a source.
+    Anything unclear is not background, so its words keep counting. Version 2 also keeps
+    sentences that start with an instruction ("Do not ...") and reported instructions about
+    the answer ("says not to include ..."), and does not read a sentence-initial verb such as
+    "Mention" as a report."""
+    lowered = sentence.lower().replace("\u2019", "'").strip()
+    words = _WORD.findall(lowered)
+    if not words or lowered.endswith("?") or words[0] in _IMPERATIVES:
+        return False
+    if version >= 2 and (words[0] in _DIRECTIVE_START or _REPORTED_DIRECTIVE.search(lowered)):
+        return False
+    if _REQUEST_PHRASES.search(lowered) or _ANSWER_WORDS & set(words):
+        return False
+    if _CONSTRAINT.search(lowered):
+        return False
+    reported = _REPORTING.search(lowered)
+    if version >= 2 and reported is not None and reported.start() == 0:
+        reported = None  # a sentence that starts with the verb is an instruction, not a report
+    return bool(_NARRATOR.match(lowered) or reported)
+
+
+def checked_text(text: str, version: int = 1) -> str:
+    """The text without its background sentences, or all of it if every sentence is background."""
+    sentences = [s for s in _SENTENCE_END.split(text.strip()) if s]
+    kept = [s for s in sentences if not _is_background(s, version)]
+    return " ".join(kept) if kept else text
+
+
+def _labels(text: str) -> set[str]:
+    """What the word rules compare, as labels: each negation and modal word, each direction
+    group used, and each output language or format. Units are compared separately."""
+    words = _words(text)
+    labels = {f"negation:{word}" for word in words & _NEGATIONS}
+    labels |= {f"modal:{word}" for word in _modal_words(text)}
+    labels |= {f"direction:{i}" for i, group in enumerate(_DIRECTIONS) if words & group}
+    labels |= {f"output:{term}" for term in _output_terms(text) - _UNIT_NAMES}
+    return labels
+
+
+def context_aware_conflict(question: str, earlier: str, *, version: int = 1) -> str | None:
+    """Rejects when a sentence that may say what is asked has a negation, modal, direction word
+    or output requirement that the other question has nowhere. Background sentences add no
+    requirement, but a word in them still matches the other question's request. Numbers and
+    units are compared over the whole text, since a quantity in the background can change the
+    answer. Version 2 also rejects when both questions quote text and the quotes differ: quoted
+    text is input the answer is about. With no background sentences and no quotes this is
+    exactly rule_conflict. None is not evidence that the questions are the same."""
+    if sorted(_NUMBER.findall(question)) != sorted(_NUMBER.findall(earlier)):
+        return "numbers differ"
+    if _output_terms(question) & _UNIT_NAMES != _output_terms(earlier) & _UNIT_NAMES:
+        return "units differ"
+    if version >= 2:
+        new, old = _quoted(question), _quoted(earlier)
+        if new and old and new != old:
+            return "quoted text differs"
+    unmatched = (_labels(checked_text(question, version)) - _labels(earlier)) | (
+        _labels(checked_text(earlier, version)) - _labels(question)
+    )
+    for kind, reason in _REASONS.items():
+        if any(label.startswith(f"{kind}:") for label in unmatched):
+            return reason
+    return None
 
 class RuleVerifier:
-    """Fast rejection. Never says SAME: passing the rules proves nothing."""
+    """Fast rejection. Never says SAME: passing the rules proves nothing. context_aware skips
+    sentences that only describe the situation (experimental, off by default)."""
 
     name = "rules"
 
+    def __init__(self, *, context_aware: bool = False, version: int = 1):
+        if context_aware:
+            self.conflict = lambda q, e: context_aware_conflict(q, e, version=version)
+        else:
+            self.conflict = rule_conflict
+
     async def verify(self, question: str, earlier: str) -> Judgement:
-        reason = rule_conflict(question, earlier)
+        reason = self.conflict(question, earlier)
         if reason is not None:
             return Judgement(Verdict.DIFFERENT, reason, self.name)
         return Judgement(Verdict.UNSURE, "no rule conflict", self.name)

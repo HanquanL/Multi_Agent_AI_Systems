@@ -82,7 +82,10 @@ def build_semantic(args: argparse.Namespace) -> SemanticReuse | None:
 
     return SemanticReuse(
         provider(args.embed_model),
-        VerifierChain(RuleVerifier(), LLMJudge(provider(args.judge_model))),
+                VerifierChain(
+            RuleVerifier(context_aware=args.context_aware_rules),
+            LLMJudge(provider(args.judge_model)),
+        ),
         dict(args.semantic),
         min_similarity=args.min_similarity,
         show_log=args.semantic_show_log,
@@ -195,6 +198,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=0,
         help="only look for similar questions when input plus " \
         "max output is at least this many tokens",
+    )
+    parser.add_argument(
+        "--context-aware-rules",
+        action="store_true",
+        help="rules skip sentences that only describe the situation (experimental)",
     )
     parser.add_argument(
         "--semantic-show-log",

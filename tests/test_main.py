@@ -45,3 +45,7 @@ async def test_semantic_flag_configures_reuse_modes(monkeypatch):
 def test_bad_semantic_mode_is_refused():
     with pytest.raises(SystemExit):
         parse_args(["--llm-model", "small", "--semantic", "team-a=always"])
+
+def test_context_aware_rules_are_off_by_default():
+    assert parse_args([]).context_aware_rules is False
+    assert parse_args(["--context-aware-rules"]).context_aware_rules is True

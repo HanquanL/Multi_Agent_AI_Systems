@@ -81,3 +81,40 @@ Recorded on 2026-11-29, before the first run.
   rule, F31; the smaller judge, F35). Each judge is run once with this configuration; any later
   run with another configuration is exploratory.
 - This evaluates the reuse decision on single short questions, not end-to-end savings.
+
+## Frozen configuration for the third test set
+
+Recorded on 2026-12-03, before the test set was shared with Claude or run.
+
+- Test set: `test3-pairs.jsonl`, 100 pairs (40 reusable, 60 not), written by ChatGPT as a
+  challenge set for the context-aware rules: constraints in statement sentences, negation,
+  direction and modal words in background, numbers and units in background, quoted text, and
+  words that play different roles. It is not a sample of real traffic. SHA-256:
+  `7aaecbf9524adcda98be93bef6fa5365f5cabb601fef86fe2dd71fa2855878e7`.
+- Code: commit <46468ec>. Primary configuration: similarity floor 0.70, rules
+  `context-aware v1` (`RuleVerifier(context_aware=True)`), judge `qwen2.5:7b`, judge prompt
+  unchanged since the first test set, judge temperature 0 and at most 3 output tokens.
+- Models on Ollama 0.40.19: `qwen2.5:7b` (ID 845dbda0ea48, Q4_K_M, 7.6B) and
+  `nomic-embed-text:latest` (ID 0a109f422b47). Manifest SHA-256:
+  `156bcbf71df68f7a6581fb4ab306ed921b8114d82b6eaeab5c0442785ea9b4c3` and
+  `8688dbc0926c1dfdc1b8b7489034e1fedb06f6ac66472dd2d7f0ed6d7d23ba29`.
+- Run once:
+  `uv run python bench/judge_eval.py --pairs bench/test3-pairs.jsonl --judge-model qwen2.5:7b --context-aware-rules`.
+  The judge is called on every pair and its verdict is stored, so the comparisons are computed
+  offline from that one file with `reuse_replay.py --floors 0.7 0.8`, with no further judge call:
+  floor 0.80 and the legacy rules (`rule_conflict`), in all four combinations.
+- Reported for each combination: coverage, false reuse, precision and judge calls.
+- No rule, threshold, prompt or label is changed because of test3 results. Any later run with
+  another configuration is exploratory and reported separately.
+- Scope: a pair-level evaluation of the reuse decision. Each pair is judged alone; it does not
+  measure retrieval in an index with other questions (`max_candidates` does not apply) or what
+  the gateway saves end to end.
+
+## Retrieval replays (exploratory)
+
+`reuse_replay.py` and `index_replay.py` replay the judge verdicts stored by `judge_eval.py` with
+another retriever or other rules, calling no judge or answer model. `reuse_replay.py` checks each
+pair alone; `index_replay.py` searches all earlier questions of a set in one index, as the gateway
+does. `lexical_retriever.py` is the CPU-only retriever from PR #1, kept here for these replays: it
+cost more than embeddings (F41), so the gateway does not offer it. The pair sets have been seen
+before, so replay results are exploratory.
