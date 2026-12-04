@@ -81,3 +81,12 @@ Recorded on 2026-11-29, before the first run.
   rule, F31; the smaller judge, F35). Each judge is run once with this configuration; any later
   run with another configuration is exploratory.
 - This evaluates the reuse decision on single short questions, not end-to-end savings.
+
+## Retrieval replays (exploratory)
+
+`reuse_replay.py` and `index_replay.py` replay the judge verdicts stored by `judge_eval.py` with
+another retriever or other rules, calling no judge or answer model. `reuse_replay.py` checks each
+pair alone; `index_replay.py` searches all earlier questions of a set in one index, as the gateway
+does. `lexical_retriever.py` is the CPU-only retriever from PR #1, kept here for these replays: it
+cost more than embeddings (F41), so the gateway does not offer it. The pair sets have been seen
+before, so replay results are exploratory.

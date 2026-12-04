@@ -1,0 +1,121 @@
+Replay of semantic retrieval: embeddings against a CPU-only lexical retriever, 2026-12-03 (F41)
+
+EXPLORATORY. Every pair set here has been seen before (development set, held-out sets 1 and 2),
+so these results are not new held-out evidence. No answer model or judge was called: the judge
+verdict of every pair is the one stored by judge_eval.py on 2026-11-29. The rules are recomputed
+with the current code (including the output-term rule of F31).
+
+Lexical retriever: LocalNLPEmbedder from PR #1 (branch feature/local-nlp-retriever-20261201,
+commit 5db2a22): hashed word unigrams and character 3-/4-grams, 512 dimensions, no IDF, no model.
+Embedding retriever: nomic-embed-text:latest through Ollama, as in the gateway.
+
+Scripts:
+  bench/reuse_replay.py   each pair alone: is the pair retrieved, do the rules pass it, what did
+                          the stored judge say
+  bench/index_replay.py   the gateway's search: every earlier question ("a") of a set in one
+                          index; each later question ("b") retrieves up to 3 candidates at or above
+                          the floor (max_candidates), checked best first by the rules and the
+                          judge until one is judged same. Only the pair's own partner has a stored
+                          verdict; any other candidate is counted as a judge call and assumed
+                          judged different (the pairs are on unrelated topics), which favours the
+                          retriever that brings more of them
+Counts: recall = reusable pairs whose earlier question was retrieved; judge calls = candidates
+the rules passed; coverage = reusable pairs reused; false reuse = non-reusable pairs reused.
+
+Check: replaying held-out set 2 with embeddings at 0.80 reproduces F40 exactly (recall 20/40,
+judge calls 52, coverage 15/40, false reuse 1/60, precision 0.94). Held-out set 1 gives 40 judge
+calls and 0/51 false reuse against F30's 44 and 1/51, because F30 ran before the output-term rule,
+which now rejects four more non-reusable pairs, among them t79 (ml vs liters). Recomputed
+embedding similarities matched the stored ones (largest change 0.0000).
+
+=== 1. Pairs alone (uv run python bench/reuse_replay.py <three 7B result files>) ===
+
+== pairs-qwen2.5_7b-2026-11-29.jsonl: 58 pairs
+   local NLP: 0.13 ms CPU per question, no model call
+   A embedding >= 0.8         embedding calls 116  recall 21/22  judge calls 37  coverage 21/22  false reuse 0/36  precision 1.0
+   A embedding >= 0.7         embedding calls 116  recall 22/22  judge calls 43  coverage 22/22  false reuse 0/36  precision 1.0
+   A embedding >= 0.6         embedding calls 116  recall 22/22  judge calls 44  coverage 22/22  false reuse 0/36  precision 1.0
+   A embedding >= 0.55        embedding calls 116  recall 22/22  judge calls 44  coverage 22/22  false reuse 0/36  precision 1.0
+   B local-nlp >= 0.3         embedding calls   0  recall 22/22  judge calls 44  coverage 22/22  false reuse 0/36  precision 1.0
+   B local-nlp >= 0.4         embedding calls   0  recall 19/22  judge calls 41  coverage 19/22  false reuse 0/36  precision 1.0
+   B local-nlp >= 0.5         embedding calls   0  recall 17/22  judge calls 39  coverage 17/22  false reuse 0/36  precision 1.0
+
+== judge-test-qwen2.5_7b-2026-11-29.jsonl: 80 pairs
+   local NLP: 0.15 ms CPU per question, no model call
+   A embedding >= 0.8         embedding calls 160  recall 20/29  judge calls 40  coverage 15/29  false reuse 0/51  precision 1.0
+   A embedding >= 0.7         embedding calls 160  recall 27/29  judge calls 52  coverage 19/29  false reuse 0/51  precision 1.0
+   A embedding >= 0.6         embedding calls 160  recall 29/29  judge calls 56  coverage 21/29  false reuse 0/51  precision 1.0
+   A embedding >= 0.55        embedding calls 160  recall 29/29  judge calls 57  coverage 21/29  false reuse 0/51  precision 1.0
+   B local-nlp >= 0.3         embedding calls   0  recall 29/29  judge calls 57  coverage 21/29  false reuse 0/51  precision 1.0
+   B local-nlp >= 0.4         embedding calls   0  recall 25/29  judge calls 54  coverage 19/29  false reuse 0/51  precision 1.0
+   B local-nlp >= 0.5         embedding calls   0  recall 15/29  judge calls 46  coverage 11/29  false reuse 0/51  precision 1.0
+
+== test2-pairs-qwen2.5_7b-2026-11-29.jsonl: 100 pairs
+   local NLP: 0.15 ms CPU per question, no model call
+   A embedding >= 0.8         embedding calls 200  recall 20/40  judge calls 52  coverage 15/40  false reuse 1/60  precision 0.94
+   A embedding >= 0.7         embedding calls 200  recall 37/40  judge calls 75  coverage 26/40  false reuse 1/60  precision 0.96
+   A embedding >= 0.6         embedding calls 200  recall 39/40  judge calls 78  coverage 27/40  false reuse 1/60  precision 0.96
+   A embedding >= 0.55        embedding calls 200  recall 40/40  judge calls 78  coverage 27/40  false reuse 1/60  precision 0.96
+   B local-nlp >= 0.3         embedding calls   0  recall 38/40  judge calls 78  coverage 26/40  false reuse 1/60  precision 0.96
+   B local-nlp >= 0.4         embedding calls   0  recall 31/40  judge calls 72  coverage 22/40  false reuse 1/60  precision 0.96
+   B local-nlp >= 0.5         embedding calls   0  recall 14/40  judge calls 58  coverage 10/40  false reuse 1/60  precision 0.91
+
+An earlier run with a hybrid retriever (embedding >= 0.8 or lexical >= 0.3) gave exactly the
+lexical >= 0.3 rows on all three sets: every pair embeddings found at 0.8, the lexical retriever
+found at 0.3. Lexical similarity medians: reusable pairs 0.48-0.63, non-reusable pairs 0.86
+(near-identical wording with one changed word).
+
+=== 2. Search in an index (uv run python bench/index_replay.py <three 7B result files>) ===
+
+== pairs-qwen2.5_7b-2026-11-29.jsonl: 58 pairs, 48 in the index
+   embedding 66.3 ms per question, local NLP 0.11 ms; largest change from the stored similarity 0.0000
+   A embedding >= 0.8   recall 21/22  judge calls 39 (2 on other topics)  coverage 21/22  false reuse 0/36  precision 1.0
+   A embedding >= 0.7   recall 22/22  judge calls 49 (6 on other topics)  coverage 22/22  false reuse 0/36  precision 1.0
+   A embedding >= 0.6   recall 22/22  judge calls 53 (9 on other topics)  coverage 22/22  false reuse 0/36  precision 1.0
+   A embedding >= 0.55  recall 22/22  judge calls 58 (14 on other topics)  coverage 22/22  false reuse 0/36  precision 1.0
+   B local-nlp >= 0.3   recall 18/22  judge calls 76 (36 on other topics)  coverage 18/22  false reuse 0/36  precision 1.0
+   B local-nlp >= 0.4   recall 17/22  judge calls 65 (26 on other topics)  coverage 17/22  false reuse 0/36  precision 1.0
+   B local-nlp >= 0.5   recall 17/22  judge calls 61 (22 on other topics)  coverage 17/22  false reuse 0/36  precision 1.0
+
+== judge-test-qwen2.5_7b-2026-11-29.jsonl: 80 pairs, 80 in the index
+   embedding 13.4 ms per question, local NLP 0.14 ms; largest change from the stored similarity 0.0000
+   A embedding >= 0.8   recall 20/29  judge calls 40 (0 on other topics)  coverage 15/29  false reuse 0/51  precision 1.0
+   A embedding >= 0.7   recall 27/29  judge calls 54 (2 on other topics)  coverage 19/29  false reuse 0/51  precision 1.0
+   A embedding >= 0.6   recall 29/29  judge calls 61 (5 on other topics)  coverage 21/29  false reuse 0/51  precision 1.0
+   A embedding >= 0.55  recall 29/29  judge calls 70 (14 on other topics)  coverage 21/29  false reuse 0/51  precision 1.0
+   B local-nlp >= 0.3   recall 23/29  judge calls 101 (50 on other topics)  coverage 16/29  false reuse 0/51  precision 1.0
+   B local-nlp >= 0.4   recall 21/29  judge calls 80 (30 on other topics)  coverage 15/29  false reuse 0/51  precision 1.0
+   B local-nlp >= 0.5   recall 15/29  judge calls 56 (10 on other topics)  coverage 11/29  false reuse 0/51  precision 1.0
+
+== test2-pairs-qwen2.5_7b-2026-11-29.jsonl: 100 pairs, 100 in the index
+   embedding 16.6 ms per question, local NLP 0.15 ms; largest change from the stored similarity 0.0000
+   A embedding >= 0.8   recall 20/40  judge calls 53 (1 on other topics)  coverage 15/40  false reuse 1/60  precision 0.94
+   A embedding >= 0.7   recall 37/40  judge calls 77 (2 on other topics)  coverage 26/40  false reuse 1/60  precision 0.96
+   A embedding >= 0.6   recall 39/40  judge calls 95 (17 on other topics)  coverage 27/40  false reuse 1/60  precision 0.96
+   A embedding >= 0.55  recall 40/40  judge calls 107 (29 on other topics)  coverage 27/40  false reuse 1/60  precision 0.96
+   B local-nlp >= 0.3   recall 32/40  judge calls 155 (83 on other topics)  coverage 22/40  false reuse 1/60  precision 0.96
+   B local-nlp >= 0.4   recall 30/40  judge calls 119 (48 on other topics)  coverage 21/40  false reuse 1/60  precision 0.95
+   B local-nlp >= 0.5   recall 14/40  judge calls 78 (20 on other topics)  coverage 10/40  false reuse 1/60  precision 0.91
+
+The first set's 66.3 ms per embedding includes loading nomic-embed-text; the later sets were warm.
+
+=== 3. The same pair replay with the 3B judge's stored verdicts ===
+uv run python bench/reuse_replay.py bench/results/test-pairs-qwen2.5_3b-2026-11-29.jsonl bench/results/test2-pairs-qwen2.5_3b-2026-11-29.jsonl
+
+== test-pairs-qwen2.5_3b-2026-11-29.jsonl: 80 pairs
+   A embedding >= 0.8         embedding calls 160  recall 20/29  judge calls 40  coverage 15/29  false reuse 2/51  precision 0.88
+   A embedding >= 0.7         embedding calls 160  recall 27/29  judge calls 52  coverage 19/29  false reuse 3/51  precision 0.86
+   A embedding >= 0.6         embedding calls 160  recall 29/29  judge calls 56  coverage 21/29  false reuse 3/51  precision 0.88
+   A embedding >= 0.55        embedding calls 160  recall 29/29  judge calls 57  coverage 21/29  false reuse 3/51  precision 0.88
+   B local-nlp >= 0.3         embedding calls   0  recall 29/29  judge calls 57  coverage 21/29  false reuse 3/51  precision 0.88
+   B local-nlp >= 0.4         embedding calls   0  recall 25/29  judge calls 54  coverage 19/29  false reuse 3/51  precision 0.86
+   B local-nlp >= 0.5         embedding calls   0  recall 15/29  judge calls 46  coverage 11/29  false reuse 3/51  precision 0.79
+
+== test2-pairs-qwen2.5_3b-2026-11-29.jsonl: 100 pairs
+   A embedding >= 0.8         embedding calls 200  recall 20/40  judge calls 52  coverage 14/40  false reuse 2/60  precision 0.88
+   A embedding >= 0.7         embedding calls 200  recall 37/40  judge calls 75  coverage 27/40  false reuse 2/60  precision 0.93
+   A embedding >= 0.6         embedding calls 200  recall 39/40  judge calls 78  coverage 29/40  false reuse 2/60  precision 0.94
+   A embedding >= 0.55        embedding calls 200  recall 40/40  judge calls 78  coverage 29/40  false reuse 2/60  precision 0.94
+   B local-nlp >= 0.3         embedding calls   0  recall 38/40  judge calls 78  coverage 28/40  false reuse 2/60  precision 0.93
+   B local-nlp >= 0.4         embedding calls   0  recall 31/40  judge calls 72  coverage 23/40  false reuse 2/60  precision 0.92
+   B local-nlp >= 0.5         embedding calls   0  recall 14/40  judge calls 58  coverage 10/40  false reuse 2/60  precision 0.83

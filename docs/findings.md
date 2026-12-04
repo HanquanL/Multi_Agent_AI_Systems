@@ -884,3 +884,61 @@ Limits: two sets of short single questions written by one assistant (ChatGPT), o
 judge, temperature 0. Error counts this small do not give a stable rate; "1 in 60" is what was
 observed. Claude read the questions before the runs but changed nothing afterwards.
 Raw output: [runs/2026-11-29-judge-eval-test2.txt](runs/2026-11-29-judge-eval-test2.txt)
+
+## F41. A lexical retriever saves the embedding call but costs more judging and fewer reuses; embeddings at a 0.70 floor look better than 0.80
+*2026-12-03 · exploratory (replay of stored judge verdicts on sets seen before; no new model run)*
+
+The professor suggested traditional NLP to depend less on models. PR #1 proposed a CPU-only
+lexical retriever (hashed word and character n-grams, no model) in place of the embedding model
+that finds earlier questions for semantic reuse. It was compared with the embedding retriever by
+replaying the judge verdicts stored on 2026-11-29: the judge's answer for each pair stays the
+same, so only retrieval changes which pairs reach the rules and the judge. Two replays: each pair
+alone, and the gateway's own search, where every earlier question of a set sits in one index and
+up to 3 candidates (`max_candidates`) are checked best first. Replaying held-out set 2 with
+embeddings at 0.80 reproduced F40 exactly.
+
+Judged pair by pair, the two retrievers cost the same at equal recall (held-out set 2: 78 judge
+calls each for 40/40 and 38/40). Lexical similarity runs the wrong way for safety: non-reusable
+pairs, usually one word changed, had a median of 0.86; reusable paraphrases 0.48-0.63. So a floor
+low enough to find paraphrases sends nearly every pair to the judge.
+
+In the index the lexical retriever fell behind, at each retriever's best floor:
+
+| Set (7B judge) | Retriever | Recall | Judge calls (other topics) | Coverage | False reuse |
+|---|---|---|---|---|---|
+| Held-out 2 | embeddings ≥ 0.70 | 37/40 | 77 (2) | 26/40 | 1/60 |
+| Held-out 2 | lexical ≥ 0.30 | 32/40 | 155 (83) | 22/40 | 1/60 |
+| Held-out 1 | embeddings ≥ 0.70 | 27/29 | 54 (2) | 19/29 | 0/51 |
+| Held-out 1 | lexical ≥ 0.30 | 23/29 | 101 (50) | 16/29 | 0/51 |
+| Development | embeddings ≥ 0.70 | 22/22 | 49 (6) | 22/22 | 0/36 |
+| Development | lexical ≥ 0.30 | 18/22 | 76 (36) | 18/22 | 0/36 |
+
+Questions sharing common words ("what is the …") crowded the top 3 and pushed the right earlier
+question out, so recall fell from 38/40 judged alone to 32/40 in the index, and about half of all
+judge calls went to questions on other topics.
+
+Estimated cost on held-out set 2 (replay estimate, not an end-to-end measurement): the lexical
+retriever avoids 200 embedding calls of 13-17 ms each (measured here, warm), about 3 s, and takes
+0.11-0.15 ms per question on the CPU. It adds 78 judge calls; at F40's median 0.07 s and about 136
+prompt tokens each, that is about 5.5 s and 10,600 tokens, and it loses 4 reuses, so 4 more answer
+generations. The cheaper component made the system more expensive. Other-topic candidates were
+assumed judged different, which favours the lexical retriever: each one is another chance for the
+judge to err.
+
+A second observation: the 0.80 embedding floor was too strict for natural paraphrases. At 0.70
+with the 7B judge, coverage rose from 15/40 to 26/40 on held-out set 2 and from 15/29 to 19/29 on
+set 1 for 24 and 14 more judge calls, with no added false reuse. With the 3B judge it added one
+false reuse on set 1 (2/51 to 3/51), so a lower floor depends on a reliable judge. Embeddings at
+0.70 with `qwen2.5:7b` is a promising configuration, not a validated default: it was chosen after
+seeing both sets and needs a fresh held-out set with the configuration fixed in advance.
+
+Decision: the lexical retriever moves to `bench/` as experimental code for these replays; the
+gateway keeps embedding retrieval as its only retriever. This rules out replacing embedding
+retrieval with lexical similarity, not traditional NLP: the rules, which wrongly rejected a
+quarter of the reusable pairs in F40, are the next place to try it.
+
+Limits: replay of three sets already seen, short single questions, pairs on unrelated topics, an
+index of 48-100 questions, a judge verdict assumed for other-topic candidates, and one lexical
+design (no IDF, 512 hashed dimensions); a weighted retriever such as BM25 was not tried.
+Times other than the embedding and lexical timings come from F40, not from this run.
+Raw output: [runs/2026-12-03-lexical-retrieval-replay.txt](runs/2026-12-03-lexical-retrieval-replay.txt)

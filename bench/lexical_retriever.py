@@ -1,9 +1,8 @@
-"""Model-free, CPU-only NLP features for semantic *candidate retrieval*.
+"""Experimental CPU-only lexical retriever from PR #1, kept only for the retrieval replays (F41).
 
-A hashed bag of word unigrams and character n-grams gives a stable, local vector.
-It can miss paraphrases and is not a semantic-equivalence verifier: any candidate
-still goes through the existing reject-only rules and LLM judge. Unlike a neural
-embedding model, this requires neither model downloads nor an inference API.
+Hashed word unigrams and character 3-/4-grams, no model. Not part of the gateway: searched in an
+index, it sent about twice as many unrelated candidates to the judge as embeddings and reused
+fewer answers, so it cost more overall.
 """
 
 import hashlib
