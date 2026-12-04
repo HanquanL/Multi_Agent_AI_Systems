@@ -15,12 +15,12 @@ from multi_agent_ai_systems.semantic import (
     RuleVerifier,
     Verdict,
     VerifierChain,
+    _quoted,
     checked_text,
     comparison_scope,
     context_aware_conflict,
     decide,
     rule_conflict,
-    _quoted,
 )
 
 
