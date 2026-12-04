@@ -1,0 +1,109 @@
+Replay of context-aware rules v1 against the current rules, 2026-12-03 (F42)
+
+EXPLORATORY. The rules were designed after reading the 18 reusable pairs the current rules
+rejected on held-out sets 1 and 2, and are replayed on those same sets and the development set.
+No model was called: the judge verdicts are the ones stored by judge_eval.py on 2026-11-29, for
+both judges (qwen2.5:7b and qwen2.5:3b). Embedding similarities are the stored ones.
+
+Rules compared (src/multi_agent_ai_systems/semantic.py, later committed as 46468ec):
+  current rules     rule_conflict: numbers, negation, modal, direction and output-term words,
+                    compared over the whole question
+  context-aware v1  context_aware_conflict: numbers and units over the whole text; negation,
+                    modal, direction and output language/format words only from sentences that
+                    are not clearly background, and a word there rejects only if the other
+                    question has it nowhere. A sentence is background only if it is not a
+                    question, does not start with an imperative, has no "can you"-type request,
+                    no answer word and no constraint cue (I want/need, don't want, must, only,
+                    in/as/into/to + language or format), and is told by the asker (I, my, we,
+                    our) or reported from a source (says, calls, mentions, ...). If every
+                    sentence is background, the whole text is checked.
+
+Design history: the first version compared the rules on the kept sentences only. It newly
+rejected s17, t05 and u42 (reusable) and t03 (not reusable), because the same number or format
+word sat in the background of one question and the request of the other ("My API returned HTTP
+429. What does that status indicate?" against "What does HTTP status code 429 mean?"). The
+version below compares kept words against the other question's whole text and fixed that.
+Without background sentences it gives the same result as rule_conflict, by construction and by
+test.
+
+Pairs the two rule versions decide differently (the same for both judges' files):
+  Held-out set 1: t11 t14 t34 t52 t72 (all reusable), rejected before, now passed to the judge
+  Held-out set 2: u16 u43 u48 u53 u62 u63 u66 u75 (all reusable), same
+  Development set: none
+  Not reusable pairs passed by v1 that the current rules rejected: none
+  Still rejected by v1 among the 18: u04 (a number in the background, kept on purpose) and the
+  four whose trigger is in the request sentence itself (t13, t32, t70, u07), left unchanged.
+
+Command:
+  uv run python bench/reuse_replay.py bench/results/pairs-qwen2.5_7b-2026-11-29.jsonl bench/results/judge-test-qwen2.5_7b-2026-11-29.jsonl bench/results/test2-pairs-qwen2.5_7b-2026-11-29.jsonl bench/results/pairs-qwen2.5_3b-2026-11-29.jsonl bench/results/test-pairs-qwen2.5_3b-2026-11-29.jsonl bench/results/test2-pairs-qwen2.5_3b-2026-11-29.jsonl --floors 0.8 0.7 --local-floors 0.3
+
+Output (the "B local-nlp" rows belong to F41 and are not part of this finding):
+
+== pairs-qwen2.5_7b-2026-11-29.jsonl: 58 pairs
+   -- current rules
+   A embedding >= 0.8         embedding calls 116  recall 21/22  judge calls 37  coverage 21/22  false reuse 0/36  precision 1.0
+   A embedding >= 0.7         embedding calls 116  recall 22/22  judge calls 43  coverage 22/22  false reuse 0/36  precision 1.0
+   B local-nlp >= 0.3         embedding calls   0  recall 22/22  judge calls 44  coverage 22/22  false reuse 0/36  precision 1.0
+   -- context-aware v1
+   A embedding >= 0.8         embedding calls 116  recall 21/22  judge calls 37  coverage 21/22  false reuse 0/36  precision 1.0
+   A embedding >= 0.7         embedding calls 116  recall 22/22  judge calls 43  coverage 22/22  false reuse 0/36  precision 1.0
+   B local-nlp >= 0.3         embedding calls   0  recall 22/22  judge calls 44  coverage 22/22  false reuse 0/36  precision 1.0
+
+== judge-test-qwen2.5_7b-2026-11-29.jsonl: 80 pairs
+   -- current rules
+   A embedding >= 0.8         embedding calls 160  recall 20/29  judge calls 40  coverage 15/29  false reuse 0/51  precision 1.0
+   A embedding >= 0.7         embedding calls 160  recall 27/29  judge calls 52  coverage 19/29  false reuse 0/51  precision 1.0
+   B local-nlp >= 0.3         embedding calls   0  recall 29/29  judge calls 57  coverage 21/29  false reuse 0/51  precision 1.0
+   -- context-aware v1
+   A embedding >= 0.8         embedding calls 160  recall 20/29  judge calls 43  coverage 18/29  false reuse 0/51  precision 1.0
+   A embedding >= 0.7         embedding calls 160  recall 27/29  judge calls 57  coverage 24/29  false reuse 0/51  precision 1.0
+   B local-nlp >= 0.3         embedding calls   0  recall 29/29  judge calls 62  coverage 26/29  false reuse 0/51  precision 1.0
+   changed t11 (reusable, judge same, similarity 0.7058): direction words differ -> None
+   changed t14 (reusable, judge same, similarity 0.9027): negation differs -> None
+   changed t34 (reusable, judge same, similarity 0.8443): modal verbs differ -> None
+   changed t52 (reusable, judge same, similarity 0.7518): direction words differ -> None
+   changed t72 (reusable, judge same, similarity 0.9081): negation differs -> None
+
+== test2-pairs-qwen2.5_7b-2026-11-29.jsonl: 100 pairs
+   -- current rules
+   A embedding >= 0.8         embedding calls 200  recall 20/40  judge calls 52  coverage 15/40  false reuse 1/60  precision 0.94
+   A embedding >= 0.7         embedding calls 200  recall 37/40  judge calls 75  coverage 26/40  false reuse 1/60  precision 0.96
+   B local-nlp >= 0.3         embedding calls   0  recall 38/40  judge calls 78  coverage 26/40  false reuse 1/60  precision 0.96
+   -- context-aware v1
+   A embedding >= 0.8         embedding calls 200  recall 20/40  judge calls 56  coverage 19/40  false reuse 1/60  precision 0.95
+   A embedding >= 0.7         embedding calls 200  recall 37/40  judge calls 82  coverage 32/40  false reuse 1/60  precision 0.97
+   B local-nlp >= 0.3         embedding calls   0  recall 38/40  judge calls 85  coverage 32/40  false reuse 1/60  precision 0.97
+   changed u16 (reusable, judge same, similarity 0.823): negation differs -> None
+   changed u43 (reusable, judge same, similarity 0.5953): direction words differ -> None
+   changed u48 (reusable, judge unsure, similarity 0.7688): direction words differ -> None
+   changed u53 (reusable, judge same, similarity 0.8426): direction words differ -> None
+   changed u62 (reusable, judge same, similarity 0.7655): direction words differ -> None
+   changed u63 (reusable, judge same, similarity 0.7697): output requirements differ -> None
+   changed u66 (reusable, judge same, similarity 0.8845): direction words differ -> None
+   changed u75 (reusable, judge same, similarity 0.8199): negation differs -> None
+
+== pairs-qwen2.5_3b-2026-11-29.jsonl: 58 pairs
+   -- current rules
+   A embedding >= 0.8         embedding calls 116  recall 21/22  judge calls 37  coverage 21/22  false reuse 0/36  precision 1.0
+   A embedding >= 0.7         embedding calls 116  recall 22/22  judge calls 43  coverage 22/22  false reuse 0/36  precision 1.0
+   -- context-aware v1
+   A embedding >= 0.8         embedding calls 116  recall 21/22  judge calls 37  coverage 21/22  false reuse 0/36  precision 1.0
+   A embedding >= 0.7         embedding calls 116  recall 22/22  judge calls 43  coverage 22/22  false reuse 0/36  precision 1.0
+
+== test-pairs-qwen2.5_3b-2026-11-29.jsonl: 80 pairs
+   -- current rules
+   A embedding >= 0.8         embedding calls 160  recall 20/29  judge calls 40  coverage 15/29  false reuse 2/51  precision 0.88
+   A embedding >= 0.7         embedding calls 160  recall 27/29  judge calls 52  coverage 19/29  false reuse 3/51  precision 0.86
+   -- context-aware v1
+   A embedding >= 0.8         embedding calls 160  recall 20/29  judge calls 43  coverage 18/29  false reuse 2/51  precision 0.9
+   A embedding >= 0.7         embedding calls 160  recall 27/29  judge calls 57  coverage 24/29  false reuse 3/51  precision 0.89
+   (changed pairs: the same five as with the 7B file)
+
+== test2-pairs-qwen2.5_3b-2026-11-29.jsonl: 100 pairs
+   -- current rules
+   A embedding >= 0.8         embedding calls 200  recall 20/40  judge calls 52  coverage 14/40  false reuse 2/60  precision 0.88
+   A embedding >= 0.7         embedding calls 200  recall 37/40  judge calls 75  coverage 27/40  false reuse 2/60  precision 0.93
+   -- context-aware v1
+   A embedding >= 0.8         embedding calls 200  recall 20/40  judge calls 56  coverage 18/40  false reuse 2/60  precision 0.9
+   A embedding >= 0.7         embedding calls 200  recall 37/40  judge calls 82  coverage 34/40  false reuse 2/60  precision 0.94
+   (changed pairs: the same eight as with the 7B file; u48 is judged same by the 3B judge)
