@@ -45,3 +45,14 @@ async def test_semantic_flag_configures_reuse_modes(monkeypatch):
 def test_bad_semantic_mode_is_refused():
     with pytest.raises(SystemExit):
         parse_args(["--llm-model", "small", "--semantic", "team-a=always"])
+
+def test_tools_are_off_by_default():
+    assert parse_args([]).tools is False
+
+
+async def test_tools_flag_serves_typed_local_tools_alone(monkeypatch):
+    monkeypatch.delenv("SEC_USER_AGENT", raising=False)
+    server = build(parse_args(["--tools"]))
+    assert await tool_names(server) == {
+        "arithmetic", "unit_convert", "json_extract", "gateway_stats"
+    }

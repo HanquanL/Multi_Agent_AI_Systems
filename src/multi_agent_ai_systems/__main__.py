@@ -5,6 +5,7 @@ uv run --env-file .env python -m multi_agent_ai_systems --http 8000 --edgar     
 uv run --env-file .env python -m multi_agent_ai_systems --http 8000 --edgar --llm-model llama3.2:3b
 Add --db / --llm-db to keep records / LLM answers in SQLite across restarts. Without --http, one
 agent talks to its own server over stdio and nothing is shared.
+uv run python -m multi_agent_ai_systems --http 8000 --tools                         # local tools only
 """
 
 import argparse
@@ -12,6 +13,7 @@ import argparse
 from mcp.server.mcpserver import MCPServer
 
 from multi_agent_ai_systems.allocation import QuotaFIFO
+from multi_agent_ai_systems.builtin_tools import register_builtin
 from multi_agent_ai_systems.cache import RecordCache
 from multi_agent_ai_systems.config import llm_api_key, sec_user_agent
 from multi_agent_ai_systems.connectors.base import RateLimit
@@ -35,6 +37,7 @@ from multi_agent_ai_systems.semantic import (
 )
 from multi_agent_ai_systems.server import build_server
 from multi_agent_ai_systems.store import SQLiteRecordStore
+from multi_agent_ai_systems.tools import ToolRegistry, ToolRunner
 from multi_agent_ai_systems.validity import TTLPolicy
 
 EDGAR_INSTRUCTIONS = """Shared gateway to SEC EDGAR. Call get_record with one of these keys:
@@ -47,6 +50,11 @@ Every result has a freshness label: source version, fetch time, age, and cache o
 LLM_INSTRUCTIONS = """Call generate to use the shared LLM. Identical requests from your workload
 are answered once and reused while still valid; each result says whether it came from the cache,
 the disk store, a merged call or the model. gateway_stats shows what was spent and avoided."""
+
+TOOLS_INSTRUCTIONS = """arithmetic, unit_convert and json_extract compute exact answers locally,
+without a model. Use them when you already know the operation and its inputs. A status other than
+ok means the tool could not do it; it never guesses, and whether to ask a model instead is your
+decision."""
 
 
 def workload_quota(text: str) -> tuple[str, int]:
@@ -116,6 +124,18 @@ def build_inference(args: argparse.Namespace, facts: FactService | None) -> Infe
             if args.llm_max_in_flight
             else None
         ),
+    )
+
+def build_tools(args: argparse.Namespace) -> ToolRunner | None:
+    if not args.tools:
+        return None
+    registry = ToolRegistry()
+    register_builtin(registry)
+    return ToolRunner(
+        registry,
+        cache=RecordCache(args.cache_mb * 1_000_000),  # for tools that declare PUBLIC results
+        max_concurrent=args.tools_max_concurrent,
+        max_waiting=args.tools_max_waiting,
     )
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -212,12 +232,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="with --llm-max-in-flight, send waiting requests that share a prompt prefix together",
     )
+    parser.add_argument(
+        "--tools",
+        action="store_true",
+        help="serve the local tools arithmetic, unit_convert and json_extract (experimental)",
+    )
+    parser.add_argument(
+        "--tools-max-concurrent", type=int, default=4, help="local tool calls running at once"
+    )
+    parser.add_argument(
+        "--tools-max-waiting", type=int, default=64, help="local tool calls that may wait"
+    )
     return parser.parse_args(argv)
 
 
 def build(args: argparse.Namespace) -> MCPServer:
-    if not args.edgar and not args.llm_model:
-        raise SystemExit("nothing to serve: add --llm-model, --edgar, or both")
+    if not args.edgar and not args.llm_model and not args.tools:
+        raise SystemExit("nothing to serve: add --llm-model, --edgar, --tools, or a mix")
     if args.semantic and not args.llm_model:
         raise SystemExit("--semantic needs --llm-model")
     gateway = facts = None
@@ -239,6 +270,8 @@ def build(args: argparse.Namespace) -> MCPServer:
         instructions.append(EDGAR_INSTRUCTIONS)
     if args.llm_model:
         instructions.append(LLM_INSTRUCTIONS)
+    if args.tools:
+        instructions.append(TOOLS_INSTRUCTIONS)
     return build_server(
         gateway,
         name="shared-gateway",
@@ -246,6 +279,7 @@ def build(args: argparse.Namespace) -> MCPServer:
         tools=tools,
         answers=answers,
         inference=build_inference(args, facts),
+        tool_runner=build_tools(args),
     )
 
 

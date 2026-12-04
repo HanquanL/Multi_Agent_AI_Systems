@@ -18,6 +18,7 @@ from multi_agent_ai_systems.connectors.base import NotFoundError, SourceError
 from multi_agent_ai_systems.gateway import Gateway, Response, WorkloadCounts
 from multi_agent_ai_systems.inference import ContextError, InferenceGateway
 from multi_agent_ai_systems.llm import GenerationRequest, Message
+from multi_agent_ai_systems.tools import ToolCounts, ToolRunner
 
 
 def build_server(
@@ -28,9 +29,10 @@ def build_server(
     tools: Sequence[Callable[[MCPServer], None]] = (),
     answers: Mapping[str, AnswerCache] | None = None,
     inference: InferenceGateway | None = None,
+    tool_runner: ToolRunner | None = None,
 ) -> MCPServer:
-    if gateway is None and inference is None:
-        raise ValueError("a server needs a data gateway, an LLM, or both")
+    if gateway is None and inference is None and tool_runner is None:
+        raise ValueError("a server needs a data gateway, an LLM, local tools, or a mix")
     server = MCPServer(name, instructions=instructions)
     if gateway is not None:
         @server.tool()
@@ -67,10 +69,12 @@ def build_server(
     async def gateway_stats() -> dict[str, Any]:
         """Counters for this gateway: data cache, upstream requests and rate limits (when a
         data source is configured), answer caches, and the LLM (when one is configured)."""
-        return stats_payload(gateway, answers, inference)
+        return stats_payload(gateway, answers, inference, tool_runner)
 
     if inference is not None:
         _add_generate(server, inference)
+    if tool_runner is not None:
+        _add_local_tools(server, tool_runner)
     for add_tools in tools:  # plugins add their own tools, e.g. a domain's question types
         add_tools(server)
     return server
@@ -133,7 +137,58 @@ def _add_generate(server: MCPServer, inference: InferenceGateway) -> None:
         except SourceError as exc:
             raise ToolError(f"source error: {exc}") from exc
         return asdict(result)
-    
+
+def _add_local_tools(server: MCPServer, runner: ToolRunner) -> None:
+    """One typed MCP tool per built-in tool, so clients see each schema in tools/list. All run
+    through the same ToolRunner: the same validation, limits and statistics. A status other
+    than ok is a normal answer, not an error: the tool could not do it and guessed nothing."""
+    names = set(runner.registry.names())
+
+    if "arithmetic" in names:
+
+        @server.tool()
+        async def arithmetic(
+            expression: str, workload: str = DEFAULT_WORKLOAD, agent_id: str = "anonymous"
+        ) -> dict[str, Any]:
+            """Exact decimal arithmetic computed locally, without a model: numbers with
+            + - * / // % ** and parentheses, for example "(17.5 * 4) - 3 ** 2". result.value is a
+            decimal string. status is ok, invalid_arguments, unsupported (for example division
+            by zero), too_large, busy or timeout; only ok has a result."""
+            args = {"expression": expression}
+            return (await runner.run("arithmetic", args, workload=workload, agent=agent_id)).payload()
+
+    if "unit_convert" in names:
+
+        @server.tool()
+        async def unit_convert(
+            value: float,
+            from_unit: str,
+            to_unit: str,
+            workload: str = DEFAULT_WORKLOAD,
+            agent_id: str = "anonymous",
+        ) -> dict[str, Any]:
+            """Convert a value between units of length, mass, volume, time, data size or
+            temperature, computed locally without a model. Ambiguous units are refused with a
+            hint: use us_gal or imp_gal, and KB (1000 bytes) or KiB (1024). result.value is a
+            decimal string with 15 significant digits; only status ok has a result."""
+            args = {"value": value, "from_unit": from_unit, "to_unit": to_unit}
+            return (await runner.run("unit_convert", args, workload=workload, agent=agent_id)).payload()
+
+    if "json_extract" in names:
+
+        @server.tool()
+        async def json_extract(
+            document: str,
+            pointer: str,
+            workload: str = DEFAULT_WORKLOAD,
+            agent_id: str = "anonymous",
+        ) -> dict[str, Any]:
+            """Return the value at an RFC 6901 JSON Pointer (for example /items/0/price; empty
+            for the whole document) in a JSON text of at most 1 MB, computed locally without a
+            model. A missing path is status unsupported; only status ok has a result."""
+            args = {"document": document, "pointer": pointer}
+            return (await runner.run("json_extract", args, workload=workload, agent=agent_id)).payload()
+          
 def to_payload(response: Response) -> dict[str, Any]:
     label = response.label
     data = response.data
@@ -150,56 +205,18 @@ def to_payload(response: Response) -> dict[str, Any]:
         },
     }
 
-
-# def stats_payload(
-#         gateway: Gateway,answers: Mapping[str, AnswerCache] | None = None,
-#         inference: InferenceGateway | None = None,
-# ) -> dict[str, Any]:
-#     stats, cache, limiter = gateway.stats, gateway.cache, gateway.limiter
-#     workloads = {}
-#     for bucket in sorted(stats.by_workload.keys() | limiter.stats.keys()):
-#         counts = stats.by_workload.get(bucket, WorkloadCounts())
-#         waits = limiter.stats.get(bucket)
-#         workloads[bucket] = {
-#             "hits": counts.hits,
-#             "misses": counts.misses,
-#             "fetches_started": counts.fetches_started,
-#             "limiter_admitted": waits.admitted if waits else 0,
-#             "max_wait_seconds": round(waits.max_wait, 4) if waits else 0.0,
-#         }
-#     return {
-#         "hits": stats.hits,
-#         "store_hits": stats.store_hits,
-#         "misses": stats.misses,
-#         "upstream_fetches": {reason.value: n for reason, n in stats.fetches.items()},
-#         "upstream_attempts": gateway.upstream.attempts,
-#         "cache": {
-#             "entries": len(cache),
-#             "used_bytes": cache.used_bytes,
-#             "occupancy": round(cache.occupancy, 4),
-#             "evictions": cache.stats.evictions,
-#             "evicted_bytes": cache.stats.evicted_bytes,
-#             "too_large": cache.stats.too_large,
-#         },
-#         "store": store_payload(gateway),
-#         "rate_limit": {
-#             "max_requests": limiter.max_requests,
-#             "period_seconds": limiter.period,
-#         },
-#         "workloads": workloads,
-#         "answers": {name: answers_payload(cache) for name, cache in (answers or {}).items()},
-#         "inference": inference_payload(inference) if inference is not None else None,
-#     }
 def stats_payload(
     gateway: Gateway | None,
     answers: Mapping[str, AnswerCache] | None = None,
     inference: InferenceGateway | None = None,
+    tools: ToolRunner | None = None,
 ) -> dict[str, Any]:
     payload = _data_payload(gateway) if gateway is not None else {}
     payload["answers"] = {
         name: answers_payload(cache) for name, cache in (answers or {}).items()
     }
     payload["inference"] = inference_payload(inference) if inference is not None else None
+    payload["tools"] = tools_payload(tools) if tools is not None else None
     return payload
 
 def _data_payload(gateway: Gateway) -> dict[str, Any]:
@@ -316,4 +333,21 @@ def scheduler_payload(inference: InferenceGateway) -> dict[str, Any] | None:
         "in_flight": scheduler.in_flight,
         "waiting": scheduler.waiting,
         **asdict(scheduler.stats),
+    }
+
+def _tool_counts(counts: ToolCounts) -> dict[str, Any]:
+    return {**asdict(counts), "statuses": dict(counts.statuses)}
+
+
+def tools_payload(runner: ToolRunner) -> dict[str, Any]:
+    """Local tool use, apart from the LLM's. A tool call is not counted as an avoided model
+    call: whether the caller would have asked a model is not known here."""
+    return {
+        "max_concurrent": runner.max_concurrent,
+        "running": runner.running,
+        "waiting": runner.waiting,
+        "by_tool": {name: _tool_counts(c) for name, c in sorted(runner.stats.by_tool.items())},
+        "workloads": {
+            name: _tool_counts(c) for name, c in sorted(runner.stats.by_workload.items())
+        },
     }
