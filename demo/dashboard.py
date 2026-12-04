@@ -64,11 +64,13 @@ st.title("Shared gateway for AI applications")
 st.caption("Every button sends MCP requests to the gateway, exactly as an AI application would.")
 page = st.sidebar.radio("Page", ["Live demo", "Recorded results"])
 if page == "Recorded results":
-    st.header("Recorded results (2026-11-29)")
+    st.header("Recorded results")
     st.caption("Computed from the result files in bench/results; see docs/findings.md.")
 
     st.subheader("Different questions about the same documents (F39)")
-    st.caption("24 questions about 6 long transcripts, sent at once. Scheduling changes only order.")
+    st.caption(
+        "24 questions about 6 long transcripts, sent at once. Scheduling changes only order."
+    )
     table = recorded.scheduling()
     st.bar_chart(table["whole burst (s)"], horizontal=True)
     st.table(table)
@@ -87,6 +89,21 @@ if page == "Recorded results":
     st.subheader("Is semantic reuse safe? (F30, F35, F40)")
     st.caption("Question pairs written by others; configuration fixed before each run.")
     st.table(recorded.safety())
+
+    st.subheader("Rules that skip background sentences (F43)")
+    st.caption(
+        "A third held-out set of 100 pairs, configuration frozen before the set was seen; "
+        "judge qwen2.5:7b, run once. Rules can only reject; the judge must still say SAME."
+    )
+    st.table(recorded.context_aware_rules())
+
+    st.subheader("Deterministic local tools against the model (F44)")
+    st.caption(
+        "90 requests from 3 agents: arithmetic, unit conversion and JSON extraction. Model "
+        "llama3.2:3b. Percent correct per task kind; C1 calls no model."
+    )
+    st.bar_chart(recorded.local_tools_accuracy(), stack=False)
+    st.table(recorded.local_tools_summary())
     st.stop()
 tools = run(actions.tool_names())
 st.success("Gateway connected. Tools: " + ", ".join(sorted(tools)))

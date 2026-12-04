@@ -7,8 +7,11 @@ from pathlib import Path
 
 import pandas as pd
 
+from multi_agent_ai_systems.semantic import context_aware_conflict, rule_conflict
+
 RESULTS = Path(__file__).parent.parent / "bench" / "results"
 DATE = "2026-11-29"
+LATER = "2026-12-04"  # F43 and F44
 FLOOR = 0.80
 
 
@@ -58,7 +61,11 @@ def reworded_report() -> pd.DataFrame:
     rows = [r for f in files for r in _rows(f) if r["scenario"] == "long output paraphrase"]
     frame = pd.DataFrame(
         [
-            {"transcript": f"{r['size'] // 1000}k tokens", "mode": r["mode"], "seconds": round(r["seconds"], 2)}
+            {
+                "transcript": f"{r['size'] // 1000}k tokens",
+                "mode": r["mode"],
+                "seconds": round(r["seconds"], 2),
+            }
             for r in rows
         ]
     )
@@ -91,3 +98,77 @@ def safety() -> pd.DataFrame:
             }
         )
     return pd.DataFrame(data)
+
+
+def context_aware_rules() -> pd.DataFrame:
+    """F43: the third held-out set, judged once; the four combinations are computed from the
+    stored verdicts, as bench/reuse_replay.py does."""
+    rows = _rows(f"test3-pairs-qwen2.5_7b-context-aware-{LATER}.jsonl")
+    negatives = sum(not r["direct_answer_reuse"] for r in rows)
+    positives = len(rows) - negatives
+    data = []
+    versions = (("original", rule_conflict), ("context-aware", context_aware_conflict))
+    for rules_name, rules in versions:
+        for floor in (0.80, 0.70):
+            right = wrong = judge_calls = 0
+            for r in rows:
+                if r["similarity"] < floor or rules(r["b"], r["a"]) is not None:
+                    continue
+                judge_calls += 1
+                if r["judge"] == "same":
+                    right += r["direct_answer_reuse"]
+                    wrong += not r["direct_answer_reuse"]
+            data.append(
+                {
+                    "rules": rules_name,
+                    "floor": f"{floor:.2f}",
+                    "coverage": f"{right}/{positives}",
+                    "false reuse": f"{wrong}/{negatives}",
+                    "judge calls": judge_calls,
+                }
+            )
+    return pd.DataFrame(data)
+
+
+F44_MODES = {
+    "A": "A: model directly",
+    "B": "B: gateway generate",
+    "C1": "C1: tools, structured input",
+    "C2": "C2: model plans, tool runs",
+}
+
+
+def _model_calls(mode: str, rows: list[dict]) -> int:
+    """Calls that reached the model, read from each request's source."""
+    if mode == "A":
+        return len(rows)
+    if mode == "B":
+        return sum(r["source"] == "upstream" for r in rows)
+    if mode == "C2":
+        plans = sum(r["plan_source"] == "upstream" for r in rows)
+        return plans + sum(r.get("fallback_source") == "upstream" for r in rows)
+    return 0
+
+
+def local_tools_summary() -> pd.DataFrame:
+    """F44: 90 requests from three agents, per mode."""
+    rows = _rows(f"f44-run-{LATER}.jsonl")
+    data = []
+    for mode, name in F44_MODES.items():
+        mine = [r for r in rows if r["mode"] == mode]
+        data.append(
+            {
+                "mode": name,
+                "correct": f"{sum(r['correct'] for r in mine)}/{len(mine)}",
+                "model calls": _model_calls(mode, mine),
+                "median request (s)": round(statistics.median(r["seconds"] for r in mine), 3),
+            }
+        )
+    return pd.DataFrame(data).set_index("mode")
+
+
+def local_tools_accuracy() -> pd.DataFrame:
+    """F44: percent correct per task kind and mode, for a chart."""
+    frame = pd.DataFrame(_rows(f"f44-run-{LATER}.jsonl"))
+    table = frame.groupby(["mode", "kind"])["correct"].mean().mul(100).round(1).unstack("kind")
+    return table.rename(index=F44_MODES)
