@@ -5,7 +5,7 @@ uv run --env-file .env python -m multi_agent_ai_systems --http 8000 --edgar     
 uv run --env-file .env python -m multi_agent_ai_systems --http 8000 --edgar --llm-model llama3.2:3b
 Add --db / --llm-db to keep records / LLM answers in SQLite across restarts. Without --http, one
 agent talks to its own server over stdio and nothing is shared.
-uv run python -m multi_agent_ai_systems --http 8000 --tools                         # local tools only
+uv run python -m multi_agent_ai_systems --http 8000 --tools    # local tools only
 """
 
 import argparse

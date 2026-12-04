@@ -68,7 +68,7 @@ def build_server(
     @server.tool()
     async def gateway_stats() -> dict[str, Any]:
         """Counters for this gateway: data cache, upstream requests and rate limits (when a
-        data source is configured), answer caches, and the LLM (when one is configured)."""
+        data source is configured), answer caches, the LLM and local tools (when configured)."""
         return stats_payload(gateway, answers, inference, tool_runner)
 
     if inference is not None:
@@ -155,7 +155,8 @@ def _add_local_tools(server: MCPServer, runner: ToolRunner) -> None:
             decimal string. status is ok, invalid_arguments, unsupported (for example division
             by zero), too_large, busy or timeout; only ok has a result."""
             args = {"expression": expression}
-            return (await runner.run("arithmetic", args, workload=workload, agent=agent_id)).payload()
+            result = await runner.run("arithmetic", args, workload=workload, agent=agent_id)
+            return result.payload()
 
     if "unit_convert" in names:
 
@@ -172,7 +173,8 @@ def _add_local_tools(server: MCPServer, runner: ToolRunner) -> None:
             hint: use us_gal or imp_gal, and KB (1000 bytes) or KiB (1024). result.value is a
             decimal string with 15 significant digits; only status ok has a result."""
             args = {"value": value, "from_unit": from_unit, "to_unit": to_unit}
-            return (await runner.run("unit_convert", args, workload=workload, agent=agent_id)).payload()
+            result = await runner.run("unit_convert", args, workload=workload, agent=agent_id)
+            return result.payload()
 
     if "json_extract" in names:
 
@@ -187,7 +189,8 @@ def _add_local_tools(server: MCPServer, runner: ToolRunner) -> None:
             for the whole document) in a JSON text of at most 1 MB, computed locally without a
             model. A missing path is status unsupported; only status ok has a result."""
             args = {"document": document, "pointer": pointer}
-            return (await runner.run("json_extract", args, workload=workload, agent=agent_id)).payload()
+            result = await runner.run("json_extract", args, workload=workload, agent=agent_id)
+            return result.payload()
           
 def to_payload(response: Response) -> dict[str, Any]:
     label = response.label
