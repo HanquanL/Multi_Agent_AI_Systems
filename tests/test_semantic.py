@@ -15,8 +15,11 @@ from multi_agent_ai_systems.semantic import (
     RuleVerifier,
     Verdict,
     VerifierChain,
+    checked_text,
     comparison_scope,
+    context_aware_conflict,
     decide,
+    rule_conflict,
 )
 
 
@@ -239,3 +242,66 @@ async def test_polite_requests_and_how_can_are_not_modal_conflicts(question, ear
 async def test_the_same_output_requirement_in_other_words_passes(question, earlier):
     judgement = await RuleVerifier().verify(question, earlier)
     assert judgement.verdict is Verdict.UNSURE
+
+
+BACKGROUND_ONLY = [  # the old rules reject these because of a word in a background sentence
+    ("What is a mortgage escrow account?",
+     "My lender says I can't skip the escrow payment. What is an escrow account?"),
+    ("What does a firewall do?",
+     "Our office added one after a security audit. What does a firewall do?"),
+    ("Which rows does a LEFT JOIN return?",
+     "I am joining two tables in my database. Which rows does a LEFT JOIN return?"),
+]
+STILL_DIFFERENT = [  # a requirement on the answer, wherever it is written
+    ("I need the explanation in English. What is a database deadlock?",
+     "I need the explanation in French. What is a database deadlock?"),
+    ("Can you summarize the movie?", "I don't want spoilers. Can you summarize the movie?"),
+    ("Explain the API response.", "The result must be in JSON. Explain the API response."),
+    ("I have 2 children. How much is the child tax credit?",
+     "I have 3 children. How much is the child tax credit?"),
+    ("My recipe lists 200 grams of flour. How many cups is that?",
+     "My recipe lists 200 ounces of flour. How many cups is that?"),
+    ("I wonder about tides.", "I don't wonder about tides."),  # all background: whole text
+]
+
+
+@pytest.mark.parametrize(("earlier", "question"), BACKGROUND_ONLY)
+def test_words_in_background_sentences_do_not_reject(earlier, question):
+    assert rule_conflict(question, earlier) is not None  # what the old rules did
+    assert context_aware_conflict(question, earlier) is None
+
+
+@pytest.mark.parametrize(("earlier", "question"), STILL_DIFFERENT)
+def test_requirements_on_the_answer_still_reject(earlier, question):
+    assert context_aware_conflict(question, earlier) is not None
+
+
+def test_a_text_that_is_all_background_is_checked_whole():
+    assert checked_text("I saw it. My friend says so.") == "I saw it. My friend says so."
+
+
+async def test_context_aware_rules_never_say_same():
+    rules = RuleVerifier(context_aware=True)
+    earlier, question = BACKGROUND_ONLY[0]
+    assert (await rules.verify(question, earlier)).verdict is Verdict.UNSURE
+    assert RuleVerifier().conflict is rule_conflict  # the default is unchanged
+
+MOVED_BETWEEN_SENTENCES = [  # the same word, in the background of one and the request of other
+    ("What does HTTP status 404 mean?", "My site returned a 404. What does that status mean?"),
+    ("How do I read a CSV file in Python?",
+     "My tool exports CSV files. How do I read one in Python?"),
+]
+
+
+@pytest.mark.parametrize(("earlier", "question"), MOVED_BETWEEN_SENTENCES)
+def test_a_word_in_either_question_matches_wherever_it_is(earlier, question):
+    assert context_aware_conflict(question, earlier) is None
+
+
+def test_without_background_it_matches_the_old_rules():
+    for earlier, question in [("What is the largest planet?", "What is the smallest planet?"),
+                              ("Can this file be deleted?", "Should this file be deleted?"),
+                              ("Explain TCP.", "Explain TCP in JSON.")]:
+        assert (context_aware_conflict(question, earlier) is None) == (
+            rule_conflict(question, earlier) is None
+        )

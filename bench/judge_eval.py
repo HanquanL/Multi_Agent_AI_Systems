@@ -22,7 +22,7 @@ from multi_agent_ai_systems.llm import ProviderLimits
 from multi_agent_ai_systems.semantic import LLMJudge, RuleVerifier, Verdict
 
 HERE = Path(__file__).parent
-FLOORS = (0.8, 0.85, 0.9, 0.95)
+FLOORS = (0.7, 0.8, 0.85, 0.9, 0.95)
 VERDICTS = ("same", "different", "unsure")
 
 
@@ -31,12 +31,12 @@ def cosine(a, b):
     return dot / math.sqrt(sum(x * x for x in a) * sum(y * y for y in b))
 
 
-async def evaluate(pairs, url, judge_model, embed_model):
+async def evaluate(pairs, url, judge_model, embed_model,context_aware):
     limits = ProviderLimits(RateLimit(600, 60.0))
     llm = OpenAICompatibleProvider(url, judge_model, limits=limits)
     embedder = OpenAICompatibleProvider(url, embed_model, limits=limits)
     judge = LLMJudge(llm)
-    rules = RuleVerifier()
+    rules = RuleVerifier(context_aware=context_aware)
     results = []
     try:
         for pair in pairs:
@@ -112,15 +112,19 @@ def main():
     parser.add_argument("--url", default="http://localhost:11434/v1")
     parser.add_argument("--judge-model", default="qwen2.5:7b")
     parser.add_argument("--embed-model", default="nomic-embed-text:latest")
+    parser.add_argument("--context-aware-rules", action="store_true")
     args = parser.parse_args()
 
     lines = args.pairs.read_text(encoding="utf-8").splitlines()
     pairs = [json.loads(line) for line in lines if line.strip()]
-    results, judge = asyncio.run(evaluate(pairs, args.url, args.judge_model, args.embed_model))
+    results, judge = asyncio.run(
+        evaluate(pairs, args.url, args.judge_model, args.embed_model, args.context_aware_rules)
+    )
     summarize(results, judge)
 
     model = args.judge_model.replace(":", "_")
-    out = HERE / "results" / f"{args.pairs.stem}-{model}-{date.today()}.jsonl"
+    rules = "-context-aware" if args.context_aware_rules else ""
+    out = HERE / "results" / f"{args.pairs.stem}-{model}{rules}-{date.today()}.jsonl"
     out.parent.mkdir(exist_ok=True)
     out.write_text("".join(json.dumps(r) + "\n" for r in results), encoding="utf-8")
     print(f"\nwrote {out}")

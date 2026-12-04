@@ -16,10 +16,13 @@ from pathlib import Path
 
 from lexical_retriever import LocalNLPEmbedder
 
-from multi_agent_ai_systems.semantic import rule_conflict
+from multi_agent_ai_systems.semantic import context_aware_conflict, rule_conflict
 
 Rules = Callable[[str, str], str | None]
-RULES: dict[str, Rules] = {"current rules": rule_conflict}
+RULES: dict[str, Rules] = {
+    "current rules": rule_conflict,
+    "context-aware v1": context_aware_conflict,
+}
 
 
 def cosine(a, b) -> float:
@@ -82,13 +85,18 @@ async def main() -> None:
             configs[f"A embedding >= {floor}"] = (lambda r, f=floor: r["similarity"] >= f, 2)
         for floor in args.local_floors:
             configs[f"B local-nlp >= {floor}"] = (lambda r, f=floor: r["local"] >= f, 0)
-
         for rules_name, rules in RULES.items():
             print(f"   -- {rules_name}")
             for name, (retrieved, embeds) in configs.items():
                 result = replay(rows, retrieved, rules)
                 cells = "  ".join(f"{k} {v}" for k, v in result.items())
                 print(f"   {name:<26} embedding calls {embeds * len(rows):>3}  {cells}")
+        for r in rows:
+            old, new = rule_conflict(r["b"], r["a"]), context_aware_conflict(r["b"], r["a"])
+            if (old is None) != (new is None):
+                kind = "reusable" if r["direct_answer_reuse"] else "NOT reusable"
+                print(f"   changed {r['id']} ({kind}, judge {r['judge']}, "
+                      f"similarity {r['similarity']}): {old} -> {new}")
 
 
 if __name__ == "__main__":
