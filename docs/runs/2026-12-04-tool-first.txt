@@ -1,0 +1,66 @@
+Deterministic local tools against the model, 2026-12-04 (F44)
+
+Plan, tasks, prompts, scoring rule and hypotheses were committed before the run (51c56ca,
+bench/README.md "F44 plan"); the evaluation script before the run (4d4ed5d). Run once.
+Branch feature/tool-first-router. Model llama3.2:3b on Ollama 0.40.19, temperature 0,
+answers at most 64 tokens, plans at most 160. Fresh gateway, memory only:
+  uv run python -m multi_agent_ai_systems --http 8000 --llm-model llama3.2:3b --tools --llm-rpm 6000
+  uv run python bench/tool_eval.py
+Per-request rows: bench/results/f44-run-2026-12-04.jsonl (modes A, B, C1, C2; D is summarized
+below only).
+
+Tasks: bench/tool-tasks.jsonl (seed 44), 60 tasks, 20 each of arithmetic, unit conversion and
+JSON extraction; 15 asked by all three agents, 45 by one: 90 requests. Agents concurrent, each
+sequential in its own fixed random order. Modes run in the order A, B, C1, C2, D after a
+warm-up.
+
+=== Output ===
+
+== A: accuracy 14/90 (arithmetic 0/30, json_extract 14/30, unit_convert 0/30); wall 16.9 s, median request 0.569 s
+   model calls: 90
+   tokens: 14818 in + 2171 out
+
+== B: accuracy 14/90 (arithmetic 0/30, json_extract 14/30, unit_convert 0/30); wall 14.5 s, median request 0.504 s
+   gateway LLM: {'calls': 68, 'cache_hits': 22, 'prompt_tokens_spent': 10790, 'completion_tokens_spent': 1969}
+   sources: {'upstream': 68, 'cache': 22}
+
+== C1: accuracy 90/90 (arithmetic 30/30, json_extract 30/30, unit_convert 30/30); wall 0.1 s, median request 0.003 s
+   model calls during C1: 0
+   tools: {'calls': 90, 'executions': 90, 'status ok': 90}
+
+== C2: accuracy 66/90 (arithmetic 24/30, json_extract 17/30, unit_convert 25/30); wall 14.7 s, median request 0.548 s
+   accuracy with fallback: 67/90
+   planning LLM: {'calls': 60, 'cache_hits': 29, 'merged': 1, 'prompt_tokens_spent': 21034, 'completion_tokens_spent': 1750}
+   fallback LLM: {'calls': 11, 'cache_hits': 4, 'prompt_tokens_spent': 3169, 'completion_tokens_spent': 35}
+   plan statuses: {'ok': 75, 'unsupported': 7, 'invalid_arguments': 8}
+   tools: {'calls': 90, 'executions': 90, 'status ok': 75, 'status unsupported': 7, 'status invalid_arguments': 8}
+
+== D: shared execution of a cacheable test tool (in-process)
+   PUBLIC (cache and merging): {'wall seconds': 0.173, 'cpu seconds': 0.172, 'calls': 60, 'executions': 30, 'cache hits': 30, 'merged': 0, 'statuses': {'ok': 60}}
+   NONE: {'wall seconds': 0.342, 'cpu seconds': 0.344, 'calls': 60, 'executions': 60, 'cache hits': 0, 'merged': 0, 'statuses': {'ok': 60}}
+   same results: True
+
+=== Analysis after the run, read from the results file (no rerun, scoring rule unchanged) ===
+
+1. Replies in A: the model often restated the expression and worked step by step despite
+   "Answer with the number only" ("To calculate the expression, follow the order of operations
+   (PEMDAS): 1. ... 45 - 9.2 = 35.8 ..."), so the pre-registered first-number rule read a number
+   from the working. 26 of 90 replies reached the 64-token limit.
+   EXPLORATORY rescoring of the same replies:
+     A arithmetic:   last number correct 5/30, any number correct 5/30 (pre-registered 0/30)
+     A unit_convert: last number correct 0/30, any number correct 0/30 (pre-registered 0/30)
+     B: the same counts.
+   Unit conversions were wrong outright, e.g. 12 imperial gallons to milliliters: truth
+   54553.08, reply 11333.6; 357 km to inches: truth 14,055,118.1, reply 0.2199; 91.9 s to days:
+   truth 0.0010637, reply 0.0255.
+2. B made 68 calls for 60 distinct tasks: 4 tasks asked by all three agents had replies cut off
+   at 64 tokens (A's reply to each used 64 completion tokens). The gateway does not store a
+   truncated answer, by design, so each agent's request called the model: 8 extra calls.
+3. C2 failures (24 of 90 requests): 15 without a usable tool result (7 unsupported, 8
+   invalid_arguments, e.g. the planner chose arithmetic for a JSON question) and 9 where the
+   tool returned ok but the planner's arguments were wrong (e.g. k39: us_gal planned for
+   "imperial gallons", so the tool correctly converted the wrong unit). By kind: json_extract 13,
+   arithmetic 6, unit_convert 5. Fallback to the model fixed 1 of the 15.
+4. D: the aggregation tool cost about 6 ms per execution (0.344 s CPU for 60), far less than
+   the 0.1-0.3 s Claude had guessed in conversation (the pre-registration said only "200,000
+   rows"). Merging was 0 because repeated requests rarely overlapped in time at that cost.

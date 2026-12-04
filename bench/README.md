@@ -118,3 +118,44 @@ pair alone; `index_replay.py` searches all earlier questions of a set in one ind
 does. `lexical_retriever.py` is the CPU-only retriever from PR #1, kept here for these replays: it
 cost more than embeddings (F41), so the gateway does not offer it. The pair sets have been seen
 before, so replay results are exploratory.
+
+## F44 plan: deterministic local tools (recorded before any run)
+
+Question: when a task can be done exactly by a local tool, how much model work does the gateway
+avoid, at what accuracy, latency and CPU cost, and does that still hold when a model must first
+turn the request into a tool call?
+
+- Tasks: `tool-tasks.jsonl`, written by `tool_tasks.py` (seed 44): 60 tasks, 20 each of
+  arithmetic, unit conversion and JSON extraction. Each has a natural-language prompt and a
+  structured tool call. Ground truth is computed by the benchmark itself, independently of the
+  gateway's tools: exact fractions for arithmetic, a separate unit table, direct reads of the
+  generated JSON. 15 tasks are asked by all three agents and 45 by one each: 90 requests, a
+  third repeated. Agents run concurrently.
+- Modes: A, the model directly (`llama3.2:3b`, temperature 0); B, the same prompts through the
+  gateway's `generate` (one shared workload, so repeats are reused); C1, the typed MCP tools with
+  the structured arguments, with no model; C2, the gateway's `generate` asked with the fixed
+  `PLANNER` prompt to output a tool call, then the tool. For json_extract the planner gives only
+  the pointer; the agent attaches the document it already holds. C2 is reported both without
+  fallback (a failed plan counts as wrong) and with fallback to B's answer (counting that call).
+- D, shared execution: a cacheable read-only test tool (aggregating a generated 200,000-row
+  dataset), called by three agents concurrently with about half the requests repeated, run
+  with PUBLIC caching and with NONE.
+- Scoring: a numeric answer is the first number in the reply (commas removed); it is correct if
+  it is within 0.00005 + 1e-9 x |truth| of the truth, which accepts rounding to 4 decimal places
+  as the prompt asks. A text answer is correct if it equals the truth after removing surrounding
+  whitespace, quotes and a final period. A tool status other than ok is wrong.
+- Measured: accuracy per kind; wall-clock time per mode; answer-model and planning-model calls;
+  prompt and completion tokens; tool executions, statuses, cache hits and merges; tool execution
+  time and CPU time of the benchmark process for D. USD is not measured (no paid API); GPU and
+  memory are not measured per call.
+- Hypotheses: H1, C1 makes no model call. Its accuracy is measured, not assumed. H2, A and B are
+  less accurate than C1 on arithmetic and unit conversion. H3, C2 needs about one planning call
+  per distinct task; its accuracy is limited by planning errors. H4, B avoids model calls only on
+  repeated requests, about a third. H5, in D, caching and merging cut executions to about the
+  number of distinct requests and reduce wall time.
+- Each mode is run once, after a warm-up. Results are reported as they are. The task set,
+  prompts and scoring rule above are not changed after the first run; anything changed later is
+  exploratory.
+- Limits fixed in advance: synthetic tasks of three kinds; one machine, one 3B model; C1
+  measures the value of already-structured input together with the gateway, and does not
+  separate the two.

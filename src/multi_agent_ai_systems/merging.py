@@ -46,3 +46,8 @@ class RequestMerger:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+    def in_flight(self, key: str) -> bool:
+        """Whether a fetch for key is running now, so a new caller would join it."""
+        task = self._inflight.get(key)
+        return task is not None and not task.done()
