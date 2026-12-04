@@ -300,7 +300,6 @@ def semantic_payload(inference: InferenceGateway) -> dict[str, Any] | None:
             judge_cost[name] += getattr(verifier, name, 0)
     return {
         "modes": {workload: mode.value for workload, mode in sorted(semantic.modes.items())},
-        "retriever": type(semantic.embedder).__name__,
         "index_entries": len(semantic.index),
         "decisions": dict(inference.stats.semantic),
         "judge_cost": dict(judge_cost),
