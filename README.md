@@ -34,7 +34,7 @@ comes from a measured result in [docs/findings.md](docs/findings.md) (F1–F44),
 | Agents ask the same thing | Merges requests in flight; reuses stored answers while valid | 3 waves of concurrent requests: 34.4 s → 10.1 s, 23 → 9 model calls (F37) |
 | Same question, other words | Finds an earlier question by embedding; reject-only rules and an LLM judge decide whether its answer may be reused | Reworded long report: 2.7–6.1 s → under 0.6 s (F36); 0–2 wrong reuses per 60 non-reusable pairs on held-out sets (F40, F43) |
 | Different questions about one document | Queues model calls and sends those that share a prompt prefix together | 24 requests over 6 documents: 69.6 s → 29.8 s, no answer changes (F39) |
-| A task a program can do exactly | Typed local tools: exact arithmetic, unit conversion, JSON Pointer | 90/90 correct in 0.1 s with no model call, where a 3B model got 14/90 (F44) |
+| A task a program can do deterministically | Typed local tools: decimal arithmetic (28 significant digits), unit conversion, JSON Pointer | 60 tasks sent as 90 requests: all correct in 0.1 s with no model call, where a 3B model got 14/90 under the benchmark's scoring rule (F44) |
 | A shared, rate-limited data API | One limiter for all agents, quotas per workload, fact-level reuse | 14 financial questions cost 2 SEC requests (F24) |
 
 It also refuses to store an answer it knows is bad: one cut off at the token limit, or one where
@@ -103,7 +103,7 @@ uv run python -m multi_agent_ai_systems --http 8000 --llm-model llama3.2:3b \
 | Tool | Served with | What it does |
 |---|---|---|
 | `generate` | `--llm-model` | Text from the shared model. The result's `source` says `upstream`, `merged`, `cache`, `store` or `similar` |
-| `arithmetic`, `unit_convert`, `json_extract` | `--tools` | Exact local computation. A `status` other than `ok` means the tool could not do it; it never guesses and never calls a model |
+| `arithmetic`, `unit_convert`, `json_extract` | `--tools` | Deterministic local computation: arithmetic to 28 significant digits, conversions to 15. A `status` other than `ok` means the tool could not do it; it never guesses and never calls a model |
 | `get_record` | `--edgar` | A raw SEC record (`submissions/<CIK>`, `companyfacts/<CIK>`, filing documents) with a freshness label |
 | `get_fact` | `--edgar` | One reported financial value (Revenue, NetIncome, ...) for a period, with the filing it came from |
 | `gateway_stats` | always | What was spent and avoided: model calls, tokens, cache hits, judge calls, tool executions, SEC requests, per workload |
@@ -157,7 +157,12 @@ asyncio.run(main())
 - Semantic reuse can be wrong: the judge made 1–2 false reuses per 60 non-reusable pairs on
   held-out sets (F40). Similarity alone is no evidence (F29). Use `shadow` first.
 - Local tools run only registered functions with bounded input and work; there is no code or
-  SQL execution. Only results a tool declares public are cached.
+  SQL execution. Only results a tool declares public are cached, in memory (not in SQLite).
+  Arithmetic has bounded precision: an integer longer than 28 digits, such as `2 ** 100`, is
+  rounded while the status is still `ok`.
+- Exact reuse and scheduling make no judgement about meaning, but they are not risk-free: a wrong
+  or outdated first answer is reused as it is, within its validity rules, and scheduling changes
+  the order requests reach the model.
 - `generate` returns model output as `answer_kind: "generated"`: the gateway decides when an
   answer may be shared, not whether it is right.
 

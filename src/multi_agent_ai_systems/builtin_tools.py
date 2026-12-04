@@ -1,6 +1,7 @@
-"""Three small deterministic tools that need no model: exact arithmetic, unit conversion and
-JSON Pointer extraction. Each bounds its work before computing and refuses what it cannot do
-exactly, instead of guessing. None is cached: computing is cheaper than a cache lookup."""
+"""Three small deterministic tools that need no model: decimal arithmetic with bounded precision
+(28 significant digits; longer results are rounded), unit conversion and JSON Pointer
+extraction. Each bounds its work before computing and refuses what it cannot do, instead of
+guessing. None is cached: computing is cheaper than a cache lookup."""
 
 import ast
 import json
@@ -257,7 +258,8 @@ def json_extract(args: dict[str, Any]) -> dict[str, Any]:
 
 ARITHMETIC = ToolSpec(
     "arithmetic", "1",
-    "Exact decimal arithmetic on numbers with + - * / // % ** and parentheses.",
+    "Decimal arithmetic to 28 significant digits on numbers with + - * / // % ** and "
+    "parentheses.",
     {"expression": Param(str, "for example (17.5 * 4) - 3 ** 2")},
     arithmetic, max_input_bytes=1_000,
 )

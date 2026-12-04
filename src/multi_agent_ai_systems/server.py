@@ -150,10 +150,11 @@ def _add_local_tools(server: MCPServer, runner: ToolRunner) -> None:
         async def arithmetic(
             expression: str, workload: str = DEFAULT_WORKLOAD, agent_id: str = "anonymous"
         ) -> dict[str, Any]:
-            """Exact decimal arithmetic computed locally, without a model: numbers with
-            + - * / // % ** and parentheses, for example "(17.5 * 4) - 3 ** 2". result.value is a
-            decimal string. status is ok, invalid_arguments, unsupported (for example division
-            by zero), too_large, busy or timeout; only ok has a result."""
+            """Decimal arithmetic computed locally, without a model: numbers with + - * / // % **
+            and parentheses, for example "(17.5 * 4) - 3 ** 2". result.value is a decimal
+            string with at most 28 significant digits, so longer results are rounded. status is
+            ok, invalid_arguments, unsupported (for example division by zero), too_large, busy
+            or timeout; only ok has a result."""
             args = {"expression": expression}
             result = await runner.run("arithmetic", args, workload=workload, agent=agent_id)
             return result.payload()

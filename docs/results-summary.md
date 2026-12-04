@@ -22,10 +22,10 @@ The gateway avoids model work in four ways. Each applies to a different situatio
 
 | Situation | Mechanism | Measured effect | Risk to correctness |
 |---|---|---|---|
-| Identical requests | Merging in flight, exact-match cache, SQLite store | 3-wave concurrent session: 34.4 s → 10.1 s, 23 → 9 model calls (F37) | None |
+| Identical requests | Merging in flight, exact-match cache, SQLite store | 3-wave concurrent session: 34.4 s → 10.1 s, 23 → 9 model calls (F37) | No judgement of equivalence, but a wrong or outdated first answer is reused as it is, within its validity rules (F33, F37) |
 | Same question, other words | Semantic reuse: embedding retrieval, reject-only rules, LLM judge | Reworded long report: 2.7–6.1 s → 0.07–0.60 s (F36); context-aware rules: coverage 19/40 → 36/40 on a third held-out set (F43) | 1–2 wrong reuses per 60 non-reusable pairs (F40); 0/60 on the third set (F43) |
-| Different questions, same document | Prefix-aware scheduling of model calls | 24-request burst over 6 documents: 69.6 s → 29.8 s (F39) | None (changes order only) |
-| A task a program can do exactly | Deterministic local tools (`--tools`) | 90/90 correct in 0.1 s with no model call, where the 3B model got 14/90 (F44) | None from the tool; a model that plans the call can choose wrong arguments (F44) |
+| Different questions, same document | Prefix-aware scheduling of model calls | 24-request burst over 6 documents: 69.6 s → 29.8 s (F39) | Changes only the order requests reach the model; at temperature 0 no change in answers was seen, but order can affect the backend's cache state and is not proven never to affect output |
+| A task a program can do deterministically | Local tools (`--tools`) | 60 tasks sent as 90 requests: all correct in 0.1 s with no model call, where the 3B model got 14/90 (F44) | No model hallucination, but results depend on the arguments, the tool's implementation, its unit table and its bounded precision; a model that plans the call can pick the wrong tool or arguments (F44) |
 
 ## 1. Data path (SEC EDGAR)
 
@@ -126,27 +126,40 @@ tested, by replaying stored judge verdicts and then on a new held-out set.
 ## 5. Deterministic local tools (F44)
 
 The gateway can run trusted, deterministic tools without a model (`--tools`, off by default):
-exact decimal arithmetic, unit conversion with an explicit table that refuses ambiguous units,
-and RFC 6901 JSON extraction. Each is a typed MCP tool running through one `ToolRunner` with
-argument validation, input, output and concurrency limits, public-only caching and merging, and
-statistics apart from the LLM's. A tool that cannot do a task says so; the gateway never falls
-back to a model by itself. Pre-registered benchmark, 90 requests from 3 concurrent agents:
+decimal arithmetic with bounded precision (28 significant digits), unit conversion with an
+explicit table that refuses ambiguous units, and RFC 6901 JSON extraction. Each is a typed MCP
+tool running through one `ToolRunner` with argument validation, input, output and concurrency
+limits, an in-memory cache for results a tool declares public, merging of identical calls in
+flight, and statistics apart from the LLM's. Tool results are not persisted to SQLite. A tool
+that cannot do a task says so; the gateway never falls back to a model by itself.
+Pre-registered benchmark: 60 distinct tasks (20 per kind), sent as 90 requests by 3 concurrent
+agents, 15 tasks being asked by all three:
 
-| Mode | Accuracy | Wall time | Model calls | Tokens in + out |
+| Mode | Correct requests | Wall time | Model calls | Tokens in + out (total) |
 |---|---|---|---|---|
-| Model directly | 14/90 | 16.9 s | 90 | 14,818 + 2,171 |
-| Gateway `generate` | 14/90 | 14.5 s | 68 | 10,790 + 1,969 |
+| Model directly | 14/90 | 16.9 s | 90 | 14,818 + 2,171 (16,989) |
+| Gateway `generate` | 14/90 | 14.5 s | 68 | 10,790 + 1,969 (12,759) |
 | Tools, structured arguments | 90/90 | 0.1 s | 0 | 0 |
-| Model plans the call, then the tool | 66/90 | 14.7 s | 60 plans + 11 fallbacks | 24,203 + 1,785 |
+| Model plans the call, then the tool | 66/90 | 14.7 s | 60 plans + 11 fallbacks | 24,203 + 1,785 (25,988) |
 
-- The 3B model scored 0/30 on arithmetic and on unit conversion; the tools scored 30/30 each.
+- With structured arguments, the tools answered every request with no model call. This is the
+  clearest result, and it combines the value of structured input with that of the gateway.
+- The model scored 0/30 on arithmetic and on unit conversion under the pre-registered scoring:
+  the first number in a reply, with answers capped at 64 tokens. It often wrote out its working
+  first, and 26 of 90 replies hit the cap; scoring the same replies by their last or any number
+  (exploratory) gives 5/30 on arithmetic and still 0/30 on units. 14/90 describes this prompt,
+  cap and rule, not the model's arithmetic in general.
 - When the agent has only natural language, tool-first execution bought correctness (66/90 vs
-  14/90) at about the same time and more prompt tokens; it saves model work outright only when
-  the caller already has structured input. Planning errors (wrong tool, wrong arguments such as
-  US for imperial gallons) limited it.
-- A cacheable read-only test tool shared by three agents halved executions (60 → 30) and time.
+  14/90) at about the same time, but used about 53% more tokens than the model directly and
+  about 104% more than the gateway's `generate`: here, planning cost more than the tools saved.
+  Falling back to the model after a failed plan raised accuracy only to 67/90. Planning errors
+  (wrong tool, wrong arguments such as US for imperial gallons) limited it.
+- A cacheable read-only test tool shared by three agents halved executions (60 → 30) and time
+  through caching. No request merged in that run; merging is covered by unit tests only.
 - The gateway does not store answers cut off at the token limit, so 4 shared tasks were
   generated again by each agent (8 extra calls).
+- Bounded precision: `1 / 3` gives 28 significant digits, and an integer longer than 28 digits
+  is rounded (`2 ** 100` comes back in exponent form) while the status is still `ok`.
 
 ## 6. Semantic reuse: cost
 

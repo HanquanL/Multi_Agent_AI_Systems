@@ -99,8 +99,9 @@ if page == "Recorded results":
 
     st.subheader("Deterministic local tools against the model (F44)")
     st.caption(
-        "90 requests from 3 agents: arithmetic, unit conversion and JSON extraction. Model "
-        "llama3.2:3b. Percent correct per task kind; C1 calls no model."
+        "60 distinct tasks (arithmetic, unit conversion, JSON extraction) sent as 90 requests by "
+        "3 agents. Model llama3.2:3b; answers scored by the first number, capped at 64 tokens. "
+        "Percent correct per task kind; C1 calls no model."
     )
     st.bar_chart(recorded.local_tools_accuracy(), stack=False)
     st.table(recorded.local_tools_summary())

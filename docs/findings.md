@@ -1102,4 +1102,13 @@ Limits: synthetic tasks of three kinds, one 3B model, one run per mode, modes in
 working short (a larger cap might help the model at a higher token cost; not tested), and a cheap
 test tool for D. A larger model would score higher on A, B and C2. USD and per-call GPU use were
 not measured.
+
+**Review notes (2026-12-04, after ChatGPT's review; no rerun, nothing rescored).** (1) "Exact
+decimal arithmetic" above overstates it: the tool computes with 28 significant digits, so `1 / 3`
+is rounded and an integer longer than 28 digits is rounded too (`2 ** 100` returns
+`1.267650600228229401496703205E+30` with status `ok`). No F44 task needed more precision than
+the scoring tolerance. (2) In total tokens, C2 used 25,988, about 53% more than A (16,989) and
+104% more than B (12,759). (3) In D, the halving came from caching; no request merged, so
+merging is supported by unit tests, not by this run. (4) The tool cache is in memory; local tool
+results are not kept in SQLite.
 Raw output: [runs/2026-12-04-tool-first.txt](runs/2026-12-04-tool-first.txt)
