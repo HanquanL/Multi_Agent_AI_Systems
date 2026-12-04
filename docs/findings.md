@@ -1034,4 +1034,17 @@ Limits: a challenge set written for these rules, with every reusable pair in the
 temperature 0; pair-level, without retrieval among other questions or end-to-end savings. "0/60"
 is what was observed, not a zero error rate. The README records the commit as "<46468ec>"; the
 brackets are a typo.
+
+**Addendum (2026-12-04, exploratory).** Rules v2 (`version=2`, commit 138b873) address the three
+weaknesses by kind, not by pair: a sentence that starts with an instruction ("Do not ...") is
+kept; a reported instruction about the answer ("says not to include ...") is a constraint, while
+reported advice about the world ("says not to put all investments in one place") stays
+background; a reporting verb at the start of a sentence is read as an imperative; and two
+questions that both quote text, with different quotes, are rejected, since quoted text is input
+the answer is about. Replayed on the stored verdicts, v2 changed nothing on the development set
+or held-out sets 1 and 2 with either judge. On test3 it rejected four non-reusable pairs that v1
+passed to the judge (v048, v049, v055, and v099, "permission denied" against "permission
+granted") and no reusable pair: coverage stayed 36/40 with 0/60 false reuse, and judge calls at
+floor 0.70 fell from 79 to 75. v2 was written after reading test3's failures, so this is not
+independent evidence; the gateway flag still selects v1.
 Raw output: [runs/2026-12-04-judge-eval-test3.txt](runs/2026-12-04-judge-eval-test3.txt)

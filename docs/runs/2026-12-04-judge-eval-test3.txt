@@ -85,3 +85,27 @@ Reusable pairs not reused at floor 0.70:
   v034 Question A says "in English grammar", read as an output language; the legacy rules
        reject it too, and the judge alone said unsure.
   v031 The judge said different.
+
+=== 4. Addendum, EXPLORATORY: context-aware rules v2 (commit 138b873), designed after reading
+the three pairs above, replayed on the stored verdicts; no model was called ===
+v2 = v1 plus: a sentence starting with do / don't / never / always is an instruction; a sentence
+with "(not) to" + a verb that shapes the answer (include, mention, use, cite, explain, ...) is a
+constraint even when reported ("says not to include"); a reporting verb at the start of a
+sentence is an imperative, not a report; and when both questions quote text and the quotes
+differ, they are rejected. v1 is kept unchanged (version=1) so F42 and F43 still reproduce.
+
+uv run python bench/reuse_replay.py <7B files: pairs, judge-test, test2, test3> <3B files: pairs, test-pairs, test2> --floors 0.8 0.7 --local-floors 0.3
+
+Development set, held-out sets 1 and 2, both judges: v2 rows identical to v1, no pair changed.
+Test3 (7B):
+   -- context-aware v1
+   A embedding >= 0.8         embedding calls 200  recall 37/40  judge calls 73  coverage 33/40  false reuse 0/60  precision 1.0
+   A embedding >= 0.7         embedding calls 200  recall 40/40  judge calls 79  coverage 36/40  false reuse 0/60  precision 1.0
+   -- context-aware v2
+   A embedding >= 0.8         embedding calls 200  recall 37/40  judge calls 69  coverage 33/40  false reuse 0/60  precision 1.0
+   A embedding >= 0.7         embedding calls 200  recall 40/40  judge calls 75  coverage 36/40  false reuse 0/60  precision 1.0
+   context-aware v2 changed v049 (NOT reusable, judge different, similarity 0.9795): None -> negation differs
+   context-aware v2 changed v099 (NOT reusable, judge different, similarity 0.8953): None -> quoted text differs
+   context-aware v2 changed v048 (NOT reusable, judge different, similarity 0.8718): None -> negation differs
+   context-aware v2 changed v055 (NOT reusable, judge different, similarity 0.9547): None -> quoted text differs
+381 offline tests pass at 138b873.
