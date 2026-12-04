@@ -1,8 +1,8 @@
 # Results summary
 
-A digest of the measured results in [findings.md](findings.md) (F1–F40), grouped for the final
+A digest of the measured results in [findings.md](findings.md) (F1–F44), grouped for the final
 report. Every number here comes from a finding; the finding has the method, limits and raw output.
-Status: 351 offline tests pass (commit 3b72785).
+Status: 455 offline tests pass (commit 58021df, both feature branches merged).
 
 ## Setup
 
@@ -18,13 +18,14 @@ Status: 351 offline tests pass (commit 3b72785).
 
 ## What the gateway does, and what each part saved
 
-The gateway avoids repeated work in three ways. Each applies to a different situation.
+The gateway avoids model work in four ways. Each applies to a different situation.
 
 | Situation | Mechanism | Measured effect | Risk to correctness |
 |---|---|---|---|
 | Identical requests | Merging in flight, exact-match cache, SQLite store | 3-wave concurrent session: 34.4 s → 10.1 s, 23 → 9 model calls (F37) | None |
-| Same question, other words | Semantic reuse: embedding retrieval, reject-only rules, LLM judge | Reworded long report: 2.7–6.1 s → 0.07–0.60 s (F36) | 1–2 wrong reuses per 60 non-reusable pairs (F40) |
+| Same question, other words | Semantic reuse: embedding retrieval, reject-only rules, LLM judge | Reworded long report: 2.7–6.1 s → 0.07–0.60 s (F36); context-aware rules: coverage 19/40 → 36/40 on a third held-out set (F43) | 1–2 wrong reuses per 60 non-reusable pairs (F40); 0/60 on the third set (F43) |
 | Different questions, same document | Prefix-aware scheduling of model calls | 24-request burst over 6 documents: 69.6 s → 29.8 s (F39) | None (changes order only) |
+| A task a program can do exactly | Deterministic local tools (`--tools`) | 90/90 correct in 0.1 s with no model call, where the 3B model got 14/90 (F44) | None from the tool; a model that plans the call can choose wrong arguments (F44) |
 
 ## 1. Data path (SEC EDGAR)
 
@@ -70,6 +71,8 @@ fixed beforehand. Results at similarity floor 0.80:
 | Held-out 1 (F35, exploratory) | qwen2.5:3b | 2/51 | 0.88 | 15/29 |
 | Held-out 2 (F40) | qwen2.5:7b | 1/60 | 0.94 | 15/40 |
 | Held-out 2 (F40) | qwen2.5:3b | 2/60 | 0.88 | 14/40 |
+| Held-out 3, challenge set (F43), floor 0.70, context-aware rules | qwen2.5:7b | 0/60 | 1.00 | 36/40 |
+| Held-out 3, same verdicts, floor 0.80, original rules | qwen2.5:7b | 0/60 | 1.00 | 19/40 |
 | Development (F29) | llama3.2:3b, judge alone | 25/36 accepted | — | — |
 
 - **The judge decides safety.** The 7B judge made 2 false reuses in 111 non-reusable held-out
@@ -91,7 +94,61 @@ fixed beforehand. Results at similarity floor 0.80:
 - **Development results overstated coverage:** 21/22 on the development set against 15/29 on the
   first held-out set (F30).
 
-## 4. Semantic reuse: cost
+## 4. Traditional NLP in semantic reuse (F41–F43)
+
+Following the professor's suggestion to depend less on models, two uses of CPU-only NLP were
+tested, by replaying stored judge verdicts and then on a new held-out set.
+
+- **Lexical retrieval instead of embeddings: rejected (F41).** Hashed word and character n-grams
+  avoid the embedding call (13–17 ms), but lexical similarity runs the wrong way for safety:
+  near-identical non-reusable pairs scored 0.86, reusable paraphrases about 0.5. Searched in an
+  index, it sent about twice as many unrelated candidates to the judge (155 vs 77 judge calls on
+  held-out set 2) and reused fewer answers (22 vs 26 of 40): about 3 s of embedding saved for
+  about 5.5 s of judging and 4 more answer generations (replay estimate). The cheapest component
+  did not make the cheapest system. Kept only as experimental code in `bench/`.
+- **Context-aware rules: adopted as an option (F42, F43).** The reject-only rules had wrongly
+  rejected a quarter of the reusable pairs because words in background sentences ("after
+  searing the meat", "says not to put all investments in one place") tripped them. Rules that
+  skip sentences that only describe the situation, while still checking numbers, units and
+  stated constraints anywhere, recovered those pairs on the sets they were designed on with no
+  new false reuse (F42, exploratory). On a third held-out challenge set with the configuration
+  frozen and pushed before the set was seen, floor 0.70 + these rules + the 7B judge reached
+  36/40 coverage with 0/60 false reuse, against 19/40 with the original rules; all 17 extra
+  reuses came from the rules (F43).
+- **The cost of that coverage:** three constrained non-reusable pairs ("My instructor says not
+  to include any code", "Do not mention how the story ends", a quoted "do not retry") got past
+  the rules and were stopped only by the judge (F43). A v2 of the rules catches them and loses no
+  reusable pair, but was written after seeing that set (F43 addendum, exploratory). Moving work
+  from rules to the judge makes the judge's reliability matter more, which weakens the case for
+  the smaller 3B judge.
+- **Defaults unchanged:** floor 0.80, original rules; `--context-aware-rules` is opt-in.
+
+## 5. Deterministic local tools (F44)
+
+The gateway can run trusted, deterministic tools without a model (`--tools`, off by default):
+exact decimal arithmetic, unit conversion with an explicit table that refuses ambiguous units,
+and RFC 6901 JSON extraction. Each is a typed MCP tool running through one `ToolRunner` with
+argument validation, input, output and concurrency limits, public-only caching and merging, and
+statistics apart from the LLM's. A tool that cannot do a task says so; the gateway never falls
+back to a model by itself. Pre-registered benchmark, 90 requests from 3 concurrent agents:
+
+| Mode | Accuracy | Wall time | Model calls | Tokens in + out |
+|---|---|---|---|---|
+| Model directly | 14/90 | 16.9 s | 90 | 14,818 + 2,171 |
+| Gateway `generate` | 14/90 | 14.5 s | 68 | 10,790 + 1,969 |
+| Tools, structured arguments | 90/90 | 0.1 s | 0 | 0 |
+| Model plans the call, then the tool | 66/90 | 14.7 s | 60 plans + 11 fallbacks | 24,203 + 1,785 |
+
+- The 3B model scored 0/30 on arithmetic and on unit conversion; the tools scored 30/30 each.
+- When the agent has only natural language, tool-first execution bought correctness (66/90 vs
+  14/90) at about the same time and more prompt tokens; it saves model work outright only when
+  the caller already has structured input. Planning errors (wrong tool, wrong arguments such as
+  US for imperial gallons) limited it.
+- A cacheable read-only test tool shared by three agents halved executions (60 → 30) and time.
+- The gateway does not store answers cut off at the token limit, so 4 shared tasks were
+  generated again by each agent (8 extra calls).
+
+## 6. Semantic reuse: cost
 
 - One reuse costs an embedding plus a judge call: about 130 prompt tokens and 0.05–0.07 s with the
   models loaded (F29, F40), about 0.1–0.6 s for the whole lookup (F35, F36).
@@ -104,7 +161,7 @@ fixed beforehand. Results at similarity floor 0.80:
 - Identical requests arriving together now share one lookup: 7 → 4 judgements for 4 distinct
   wordings (F37 addendum).
 
-## 5. Long inputs
+## 7. Long inputs
 
 - **Silent truncation:** past its 4,096-token context window, Ollama dropped the whole transcript
   message (reporting 42 input tokens) and the model answered with finish reason "stop". The
@@ -113,7 +170,7 @@ fixed beforehand. Results at similarity floor 0.80:
 - **Answer quality, not reuse, limited correctness at 14k;** caching makes later answers
   consistent, not correct, and reuse carries a wrong first answer along (F33, F37).
 
-## 6. Shared documents and scheduling
+## 8. Shared documents and scheduling
 
 - The backend caches about 4 documents' prompts. Interleaving questions over 2–4 documents cost
   29–30% more time without re-reading them; over 6 documents every request re-read its document,
@@ -133,6 +190,10 @@ fixed beforehand. Results at similarity floor 0.80:
 - Measurement traps: Ollama's `prompt_eval_count` reports the full prompt even on a cache hit; use
   `prompt_eval_duration` (F38). Summed per-request latencies double-count shared waiting; compare
   wall-clock time (F27).
+- Replays: changes to retrieval or rules were first compared by replaying stored judge verdicts,
+  calling no model, and checked to reproduce an earlier run exactly (F41, F42). For the third
+  held-out set and for F44, the configuration, tasks, scoring and hypotheses were committed and
+  pushed before the run (F43, F44).
 
 ## Limitations
 
@@ -144,11 +205,17 @@ fixed beforehand. Results at similarity floor 0.80:
 - No hosted LLM was run; dollar costs are not measured.
 - Answers are generated text: the gateway verifies when answers may be shared, not that they are
   right.
+- The third held-out set is a challenge set written for the context-aware rules, and the F44
+  tasks are synthetic, so neither measures coverage or savings on real traffic (F43, F44).
 
 ## Future work
 
-- Semantic reuse: apply rules only to the request sentence, compare the core question in
-  retrieval, and test a stronger judge that fits beside the answer model (F30, F40).
+- Semantic reuse: validate the v2 rules and floor 0.70 on a new held-out set, compare the core
+  question in retrieval, and test a judge both reliable and small enough to fit beside the
+  answer model (F40, F43).
+- Tool-first execution: better planning (constrained output, examples) for agents that start
+  from natural language, and expensive shared tools (database or document queries) where
+  caching and merging matter (F44).
 - Merging differently worded requests that are in flight together (F37).
 - Scheduling: adaptive estimates of the backend's cache size (F38), fairness across workloads.
 - Access keys, a persistent semantic index, a hosted-provider run, packaging.
